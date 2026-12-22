@@ -203,6 +203,67 @@ class Run:
         print('A7 database PASS, unchanged, dedup v1/v2 PASS')
 
 
+def complete_tap(raw, expected):
+    # Exit zero with a missing, skipped, duplicated or substituted group is not a pass.
+    ids = re.findall(r'^ok \d+ - ((?:P[02]|GAP)-\d{2})\b', raw, re.M)
+    stats = re.findall(r'^# (tests|pass|fail|cancelled|skipped|todo) (\d+)$', raw, re.M)
+    return (ids == expected and len(stats) == 6 and
+            dict(stats) == {'tests': str(len(ids)), 'pass': str(len(ids)), 'fail': '0',
+                            'cancelled': '0', 'skipped': '0', 'todo': '0'} and
+            not re.search(r'^not ok\b|^ok .*# (?:SKIP|TODO)\b', raw, re.M | re.I))
+
+
+def rfq_checks(legacy_env):
+    parent = 'f82f88f337c7187ed9863ffa7ec38ee0032912a2'
+    require(git('merge-base', parent, 'HEAD').decode().strip() == parent, 'A ancestry')
+    for filename, expected in (
+        ('test-p0-rfq-public-access.ts',
+         '90e34e6c67ff1afe503cc766698f228cba9b899e8ea4cf6dc8ac4912a46803b0'),
+        ('test-p2-1d-rfq-supplier-access.ts',
+         'c31b147cd6165db29a06ccc79f82ada13d49d3cb0eb21b3e45510c007fb9e6dd'),
+    ):
+        require(digest((REPO/'scripts'/filename).read_bytes()) == expected, filename)
+    print('B0 A ancestry + both legacy test hashes PASS')
+    suites = [
+        ('P0', ['node', 'node_modules/tsx/dist/cli.mjs', 'scripts/test-p0-rfq-public-access.ts'], None),
+        ('P2-1D', ['npm.cmd', 'run', 'test:p2-1d'], None),
+    ]
+    for name, file, ids in (
+        ('B-P0', 'public', [f'P0-{n:02}' for n in range(1, 9)]),
+        ('B-P2', 'supplier', [f'P2-{n:02}' for n in range(1, 13)]),
+        ('B-GAP', 'boundaries', ['GAP-01']*2 + ['GAP-02']*8 + ['GAP-03']),
+    ):
+        suites.append((name, ['node', '--test', '--test-reporter=tap',
+                              f'ci/db-bootstrap/rfq-{file}.test.cjs'], ids))
+    failures = []
+    for label, args, expected in suites:
+        try:
+            p = sp.run(args, cwd=REPO, env=legacy_env if expected is None else clean_env(),
+                       capture_output=True, timeout=120)
+        except (sp.TimeoutExpired, OSError) as error:
+            print(label, type(error).__name__)
+            failures.append(label)
+            continue
+        print(label, 'exit', p.returncode, 'output hash', digest(p.stdout+p.stderr))
+        out = p.stdout.decode('utf8', 'replace').replace('\r\n', '\n')
+        if expected is not None:
+            for line in out.splitlines():
+                if line.startswith(('ok ', 'not ok ', '# GAP-', '# tests ', '# pass ', '# fail ',
+                                    '# cancelled ', '# skipped ', '# todo ')):
+                    print(line[:220])
+            if p.returncode or not complete_tap(out, expected):
+                failures.append(label)
+        elif p.returncode:
+            failures.append(label)
+            for line in (out + p.stderr.decode('utf8', 'replace')).splitlines():
+                if re.search(r'AssertionError|Legacy GET|actual:|expected:|^Error:', line):
+                    for key in ('DATABASE_URL', 'AUTH_SECRET'):
+                        if legacy_env.get(key):
+                            line = line.replace(legacy_env[key], '[hidden]')
+                    print(line[:150])
+    require(not failures, 'RFQ regression ' + ','.join(failures))
+
+
 def application_checks(run):
     import http.client
     import secrets
@@ -222,20 +283,7 @@ def application_checks(run):
         port = sock.getsockname()[1]
     for key in ('APP_URL', 'AUTH_URL', 'NEXT_PUBLIC_SITE_URL'):
         env[key] = f'http://127.0.0.1:{port}'
-    failures = []
-    for label, args in [('P0', ['node', 'node_modules/tsx/dist/cli.mjs',
-                                'scripts/test-p0-rfq-public-access.ts']),
-                        ('P2-1D', ['npm.cmd', 'run', 'test:p2-1d'])]:
-        p = sp.run(args, cwd=REPO, env=env, capture_output=True, timeout=120)
-        print(label, 'exit', p.returncode, 'output hash', digest(p.stdout+p.stderr))
-        if p.returncode:
-            failures.append(label)
-            lines = (p.stdout + p.stderr).decode('utf8', 'replace').splitlines()
-            for line in lines:
-                if re.search(r'AssertionError|Legacy GET|actual:|expected:|^Error:', line):
-                    line = line.replace(env['DATABASE_URL'], '[hidden]').replace(env['AUTH_SECRET'], '[hidden]')
-                    print(line[:150])
-    require(not failures, 'RFQ regression ' + ','.join(failures))
+    rfq_checks(env)
     require(not (REPO/'.next').exists(), 'clean build directory required')
     build = sp.run(['npm.cmd','run','build'], env=env, cwd=REPO, capture_output=True, timeout=600)
     require(build.returncode == 0, 'production build')
@@ -296,7 +344,12 @@ def main(test=None):
 
 if __name__ == '__main__':
     try:
-        main()
+        if sys.argv[1:] == ['--rfq-only']:
+            require(os.name == 'nt', 'Windows checkout required')
+            freeze()
+            rfq_checks(clean_env())
+        else:
+            main()
     except Hold as e:
         print('HOLD', e)
         sys.exit(1)
