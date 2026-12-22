@@ -7,13 +7,9 @@ import Link from "next/link";
 import RfqImages from "@/components/RfqImages";
 import { FileText } from "lucide-react";
 import { WithdrawQuoteButton } from "@/components/QuoteLifecycleActions";
-
-const QUOTE_STATUS_CN: Record<string, { label: string; cls: string }> = {
-  PENDING: { label: "已提交 · 采购商比价中", cls: "bg-blue-50 text-blue-700" },
-  ACCEPTED: { label: "已中标", cls: "bg-green-50 text-green-700" },
-  REJECTED: { label: "未中标", cls: "bg-gray-100 text-gray-500" },
-  WITHDRAWN: { label: "已撤回", cls: "bg-red-50 text-red-600" },
-};
+import StatusBadge from "@/components/StatusBadge";
+import { safeUploadList, supplierVisibleBuyerContact } from "@/lib/rfq-dto";
+import { isOperatingRfq } from "@/lib/rfq-operating";
 
 function parseList(v: string | null): string[] {
   if (!v) return [];
@@ -54,6 +50,7 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
           createdAt: true,
           images: true,
           attachments: true,
+          businessAuthenticity: true,
           _count: { select: { items: true } },
         },
       },
@@ -64,11 +61,14 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
     },
   });
   if (!quote || quote.supplierId !== user.supplierId) notFound();
+  // C-F02：正式经营入口门禁。TEST/UNKNOWN 的询价与报价不进入供应商经营视图，
+  // 只能由管理员在审计入口查看与恢复（避免以直链绕过列表门禁）。
+  if (!isOperatingRfq(quote.rfq)) notFound();
 
-  const st = QUOTE_STATUS_CN[quote.status] || { label: quote.status, cls: "bg-gray-100 text-gray-500" };
   const totalItems = quote.rfq._count.items;
-  const rfqImages = parseList(quote.rfq.images);
-  const attachments = parseList(quote.attachments);
+  const rfqImages = safeUploadList(parseList(quote.rfq.images), ["rfq-image", "admin-image"]);
+  const attachments = safeUploadList(parseList(quote.attachments), ["quote-attachment", "admin-image"]);
+  const buyerContact = supplierVisibleBuyerContact(quote.rfq);
   const amount =
     quote.totalAmount != null
       ? quote.totalAmount.toLocaleString()
@@ -86,7 +86,7 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
         <Link href="/supplier/quotes" className="text-sm text-slate-500 hover:text-blue-600">← 返回已投报价</Link>
         <h1 className="text-xl font-bold mt-1 flex items-center gap-2 flex-wrap">
           报价详情
-          <span className={`inline-block text-xs px-2 py-0.5 rounded ${st.cls}`}>{st.label}</span>
+          <StatusBadge domain="quoteStatus" value={quote.status} showRawValue />
         </h1>
         <p className="text-xs font-mono text-slate-400 mt-0.5">
           {quote.rfq.rfqNo || `#${quote.rfq.id}`} · {quote.rfq.title}
@@ -99,8 +99,8 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
           <div>
             <span className="text-xs text-slate-400 block">采购商</span>
-            <span className="text-slate-700">{quote.rfq.contactName || "—"}</span>
-            {quote.rfq.contactPhone && <span className="text-xs text-slate-400 block mt-0.5">{quote.rfq.contactPhone}</span>}
+            <span className="text-slate-700">{buyerContact.name || "平台内采购方"}</span>
+            {buyerContact.phone && <span className="text-xs text-slate-400 block mt-0.5">{buyerContact.phone}</span>}
           </div>
           <div>
             <span className="text-xs text-slate-400 block">询价状态</span>

@@ -6,6 +6,7 @@ import Pagination from "@/components/Pagination";
 import { Plus, Search } from "lucide-react";
 import type { Prisma } from "@prisma/client";
 import type { Metadata } from "next";
+import { PUBLIC_RFQ_WHERE, RFQ_PUBLIC_LIST_SELECT, toPublicRfqListItem } from "@/lib/rfq-dto";
 
 export const dynamic = "force-dynamic";
 
@@ -25,20 +26,32 @@ const STATUS_OPTIONS = [
   { value: "EXPIRED", label: "已截止" },
 ];
 
+const ALLOWED_STATUS = new Set(["", "COLLECTING", "QUOTED", "SELECTED", "CLOSED", "EXPIRED"]);
+
+function positiveInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+  if (raw === undefined) return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < min) return fallback;
+  return Math.min(value, max);
+}
+
 export default async function RFQListPage({
   searchParams,
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
   const q = (searchParams.q || "").trim();
-  const status = searchParams.status || "";
-  const pageSize = searchParams.pageSize ? Math.min(100, Math.max(10, parseInt(searchParams.pageSize))) : 20;
-  const page = searchParams.page ? Math.max(1, parseInt(searchParams.page)) : 1;
+  const requestedStatus = searchParams.status || "";
+  const status = ALLOWED_STATUS.has(requestedStatus) ? requestedStatus : "";
+  const pageSize = positiveInt(searchParams.pageSize, 20, 10, 100);
+  const page = positiveInt(searchParams.page, 1, 1, 1_000_000);
 
-  // ===== 数据库级搜索（标题 / 件号 / 品牌 / 设备 / 采购明细） =====
-  // 注：RFQItem 字段为 partNumberStr / productName / brandName / equipmentModel（自由文本冗余），
-  // 勿写成 partName / brand / partNumber（后者为关系字段，contains 会抛错）
-  const where: Prisma.RFQWhereInput = { visibility: "PUBLIC" };
+  // ===== 数据库级搜索（仅采购需求自身声明字段） =====
+  // C 线：不再用关联 PartNumber 表做搜索条件（未批准关联值会造成侧信道），
+  // 只检索采购方自己声明的冗余文本字段（partNumberStr/productName/brandName/equipmentModel）。
+  // Public discovery must never enumerate MATCHED_SUPPLIERS or PRIVATE RFQs,
+  // and must never mix historical TEST/UNKNOWN into operating demand (C04).
+  const where: Prisma.RFQWhereInput = { ...PUBLIC_RFQ_WHERE };
   const and: Prisma.RFQWhereInput[] = [];
   if (q) {
     and.push({
@@ -48,33 +61,35 @@ export default async function RFQListPage({
         { brandName: { contains: q } },
         { productName: { contains: q } },
         { equipmentModel: { contains: q } },
-        { partNumber: { number: { contains: q } } },
         { items: { some: { partNumberStr: { contains: q } } } },
         { items: { some: { productName: { contains: q } } } },
         { items: { some: { brandName: { contains: q } } } },
         { items: { some: { equipmentModel: { contains: q } } } },
-        { items: { some: { partNumber: { number: { contains: q } } } } },
       ],
     });
   }
   if (status) where.status = status;
   if (and.length) where.AND = and;
 
-  // ===== 数据库级 COUNT + 分页 =====
-  const [total, rfqs] = await Promise.all([
+  // ===== 数据库级 COUNT + 分页（显式字段白名单） =====
+  const [total, rows] = await Promise.all([
     prisma.rFQ.count({ where }),
     prisma.rFQ.findMany({
       where,
-      include: {
-        partNumber: true,
-        items: { select: { id: true } },
-        _count: { select: { quotes: true } },
+      select: {
+        ...RFQ_PUBLIC_LIST_SELECT,
+        _count: { select: { quotes: { where: { businessAuthenticity: "REAL" } } } },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
   ]);
+
+  const rfqs = rows.map((row) => ({
+    ...toPublicRfqListItem(row),
+    quoteCount: row._count.quotes,
+  }));
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
@@ -144,11 +159,11 @@ export default async function RFQListPage({
               id={r.id}
               rfqNo={r.rfqNo}
               title={r.title}
-              partNumberStr={r.partNumber?.number || r.partNumberStr}
+              partNumberStr={r.partNumberStr}
               brandName={r.brandName}
               quantity={r.quantity}
-              itemCount={r.items.length}
-              quoteCount={r._count.quotes}
+              itemCount={r.itemCount}
+              quoteCount={r.quoteCount}
               region={r.region}
               status={r.status}
               createdAt={r.createdAt}

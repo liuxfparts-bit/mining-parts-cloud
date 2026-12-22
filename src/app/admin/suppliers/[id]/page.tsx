@@ -3,7 +3,10 @@ export const dynamic = "force-dynamic";
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import { reviewSupplier, updateMemberLevel } from "../../actions";
-import { verifiedStatusCN } from "@/lib/verify-status";
+import StatusBadge from "@/components/StatusBadge";
+import { supplierPublicityChecks, summarizePublicity } from "@/lib/publicity-diagnostics";
+import { PUBLIC_PRODUCT_WHERE } from "@/lib/public-product";
+import { resolveSupply } from "@/lib/supply-contract";
 
 export default async function SupplierDetail({ params }: { params: { id: string } }) {
   const supplier = await prisma.supplier.findUnique({
@@ -27,6 +30,20 @@ export default async function SupplierDetail({ params }: { params: { id: string 
   const productCount = supplier._count?.products ?? 0;
   const quoteCount = supplier._count?.quotes ?? 0;
 
+  // V2.2 第二批 WP1-07：公开就绪度（与公开规则同源，只读展示，不改变判定）
+  const publicProductCount = await prisma.product.count({
+    where: { supplierId: supplier.id, ...PUBLIC_PRODUCT_WHERE },
+  });
+  const disabledUsers = await prisma.user.count({ where: { supplierId: supplier.id, status: "DISABLED" } });
+  const readiness = summarizePublicity(supplierPublicityChecks({
+    verifiedStatus: supplier.verifiedStatus,
+    approvedAt: supplier.approvedAt,
+    approvedBy: supplier.approvedBy,
+    businessLicense: supplier.businessLicense,
+    disabledUsers,
+    publicProductCount,
+  }));
+
   return (
     <div className="p-6">
       <div className="mb-6 flex justify-between items-center">
@@ -42,9 +59,7 @@ export default async function SupplierDetail({ params }: { params: { id: string 
             <p className="text-gray-500">{supplier.nameEn || supplier.shortName || ""}</p>
           </div>
           <div className="flex gap-2">
-            <span className={`px-3 py-1 rounded text-sm ${supplier.verifiedStatus === "VERIFIED" ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"}`}>
-              {verifiedStatusCN(supplier.verifiedStatus)}
-            </span>
+            <StatusBadge domain="supplierVerification" value={supplier.verifiedStatus} showRawValue className="px-3 py-1 text-sm" />
             <span className="px-3 py-1 bg-blue-100 text-blue-700 rounded text-sm">{supplier.memberLevel || "FREE"}</span>
           </div>
         </div>
@@ -65,22 +80,54 @@ export default async function SupplierDetail({ params }: { params: { id: string 
         </div>
       </div>
 
+      {/* V2.2 WP1-07：供应商公开就绪度（与 /suppliers 公开规则逐条对应） */}
+      <div className={`rounded-lg border p-6 mb-6 ${readiness.ok ? "bg-green-50 border-green-200" : "bg-amber-50 border-amber-200"}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h2 className="font-bold">公开就绪度：{readiness.ok ? "已满足公开条件" : "未满足公开条件"}</h2>
+          <span className="text-xs text-gray-600">公开产品 {publicProductCount} 条</span>
+        </div>
+        {readiness.ok ? (
+          <p className="text-sm text-green-800">该企业已同时满足认证、审批留痕、账号与公开产品条件，可出现在厂家目录。</p>
+        ) : (
+          <>
+            <p className="text-sm text-amber-800 mb-2">
+              首个未满足条件：<strong>{readiness.firstFailure?.label}</strong>（{readiness.firstFailure?.detail}）
+            </p>
+            <ul className="text-sm space-y-1">
+              {supplierPublicityChecks({
+                verifiedStatus: supplier.verifiedStatus,
+                approvedAt: supplier.approvedAt,
+                approvedBy: supplier.approvedBy,
+                businessLicense: supplier.businessLicense,
+                disabledUsers,
+                publicProductCount,
+              }).map((c) => (
+                <li key={c.key} className={c.ok ? "text-green-700" : "text-amber-900"}>
+                  {c.ok ? "✓" : "✗"} {c.label}：{c.detail}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+
       {/* 审核操作 */}
       <div className="bg-white rounded-lg border p-6 mb-6">
         <h2 className="font-bold mb-4">审核操作</h2>
         <div className="flex flex-wrap items-center gap-3">
-          {supplier.verifiedStatus !== "VERIFIED" && (
-            <form action={async () => { "use server"; await reviewSupplier(supplier.id, "VERIFIED"); }}>
-              <button className="bg-green-600 text-white px-4 py-2 rounded text-sm">✓ 审核通过</button>
-            </form>
-          )}
+          <a href={`/admin/suppliers/${supplier.id}/review`} className="bg-green-600 text-white px-4 py-2 rounded text-sm">
+            {supplier.verifiedStatus === "VERIFIED" ? "进入复核（需材料+人工确认）" : "进入审核（需材料+人工确认）"}
+          </a>
           {supplier.verifiedStatus !== "REJECTED" && (
             <form action={async () => { "use server"; await reviewSupplier(supplier.id, "REJECTED"); }}>
               <button className="bg-red-600 text-white px-4 py-2 rounded text-sm">✕ 驳回</button>
             </form>
           )}
-          <span className="text-xs text-gray-400 self-center">当前状态：{verifiedStatusCN(supplier.verifiedStatus)}</span>
+          <span className="text-xs text-gray-500 self-center flex items-center gap-1">当前状态：<StatusBadge domain="supplierVerification" value={supplier.verifiedStatus} /></span>
         </div>
+        <p className="text-xs text-gray-500 mt-3">
+          V2.2：只有“已认证（VERIFIED）”允许在审核页完成，需营业执照/证书存在且勾选人工核实；本页不再提供直接通过按钮。
+        </p>
 
         <h2 className="font-bold mt-6 mb-3">修改会员等级</h2>
         <form action={async (fd: FormData) => { "use server"; await updateMemberLevel(supplier.id, String(fd.get("memberLevel") || "FREE")); }}>
@@ -120,17 +167,15 @@ export default async function SupplierDetail({ params }: { params: { id: string 
                 {products.map((p) => (
                   <tr key={p.id} className="border-b">
                     <td className="py-2 pr-4">{p.name || "-"}</td>
-                    <td className="py-2 pr-4">{p.oemNumber || "-"}</td>
-                    <td className="py-2 pr-4">{p.productType || "-"}</td>
+                    <td className="py-2 pr-4">{p.declaredOemNumber || p.oemNumber || "-"}</td>
+                    <td className="py-2 pr-4">{resolveSupply(p).label}</td>
                     <td className="py-2 pr-4">{p.price != null ? `${p.currency || "CNY"} ${p.price.toLocaleString()}` : "-"}</td>
                     <td className="py-2 pr-4">{p.stock != null ? p.stock : "-"}</td>
                     <td className="py-2 pr-4">
-                      <span className={`px-2 py-0.5 rounded text-xs ${p.status === "ACTIVE" ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500"}`}>
-                        {p.status || "-"}
-                      </span>
-                      {p.verificationStatus && p.verificationStatus !== "VERIFIED" && (
-                        <span className="ml-1 px-2 py-0.5 rounded text-xs bg-yellow-100 text-yellow-700">{p.verificationStatus}</span>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1">
+                        <StatusBadge domain="productStatus" value={p.status} showRawValue />
+                        <StatusBadge domain="productVerification" value={p.verificationStatus} showRawValue />
+                      </div>
                     </td>
                     <td className="py-2 pr-4">{p.createdAt ? new Date(p.createdAt).toLocaleDateString("zh-CN") : "-"}</td>
                   </tr>
@@ -174,9 +219,7 @@ export default async function SupplierDetail({ params }: { params: { id: string 
                     </td>
                     <td className="py-2 pr-4">{q.quotedCount != null ? `${q.quotedCount} 项` : "-"}</td>
                     <td className="py-2 pr-4">
-                      <span className={`px-2 py-0.5 rounded text-xs ${q.status === "ACCEPTED" ? "bg-green-100 text-green-700" : q.status === "REJECTED" ? "bg-red-100 text-red-700" : "bg-gray-100 text-gray-500"}`}>
-                        {q.status || "PENDING"}
-                      </span>
+                      <StatusBadge domain="quoteStatus" value={q.status} showRawValue />
                     </td>
                     <td className="py-2 pr-4">{q.createdAt ? new Date(q.createdAt).toLocaleString("zh-CN") : "-"}</td>
                   </tr>

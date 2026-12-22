@@ -3,6 +3,9 @@ export const dynamic = "force-dynamic";
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import { createPartNumber } from "../actions";
+import { listReusableRealEvidence } from "@/lib/s1-web-publish";
+import StatusBadge from "@/components/StatusBadge";
+import { statusLabel } from "@/lib/status-labels";
 import {
   GOLDEN_PRIORITY_BY_NUMBER,
   GOLDEN_SANDVIK_NUMBERS,
@@ -40,7 +43,7 @@ export default async function AdminPartNumbersPage({
   const verification = verificationOptions.includes(searchParams.verification || "") ? searchParams.verification! : "";
   const publish = publishOptions.includes(searchParams.publish || "") ? searchParams.publish! : "";
   const equipmentId = Number(searchParams.equipmentId || 0) || 0;
-  const golden = searchParams.golden !== "0";
+  const golden = searchParams.golden === "1";
 
   const filters: any[] = [];
   if (golden) filters.push({ number: { in: goldenNumbersByPriority(priority) } });
@@ -84,6 +87,7 @@ export default async function AdminPartNumbersPage({
     prisma.partNumberRequest.count({ where: { status: "PENDING" } }),
   ]);
 
+  const evidenceOptions = listReusableRealEvidence();
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const goldenVerified = goldenRows.filter((x) => x.verificationStatus === "VERIFIED").length;
   const goldenConflict = goldenRows.filter((x) => x.verificationStatus === "CONFLICT").length;
@@ -98,32 +102,22 @@ export default async function AdminPartNumbersPage({
     golden: golden ? "1" : "0",
   };
 
-  const badge = (value: string) => {
-    const cls =
-      value === "VERIFIED" || value === "READY"
-        ? "bg-green-100 text-green-700"
-        : value === "CONFLICT" || value === "REJECTED"
-          ? "bg-red-100 text-red-700"
-          : "bg-amber-100 text-amber-800";
-    return <span className={`inline-flex rounded px-2 py-0.5 text-xs font-medium ${cls}`}>{value}</span>;
-  };
-
   return (
     <div className="p-6 space-y-4">
       <div className="flex justify-between items-start gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold">Part Number 审核台</h1>
-          <p className="text-sm text-gray-500 mt-1">正式审核依据 verificationStatus + publishStatus；旧 verified 字段仅作兼容。</p>
+          <h1 className="text-2xl font-bold">件号审核台（Part Number）</h1>
+          <p className="text-sm text-gray-500 mt-1">正式审核依据：核验状态 + 公开状态；旧 verified 字段仅作兼容。</p>
         </div>
         <Link href="/admin/part-number-requests" className="text-sm text-blue-600">待审核申请 ({pendingReq})</Link>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <div className="border rounded-lg bg-white p-3"><div className="text-xs text-gray-500">黄金样本基准</div><div className="text-2xl font-bold">63</div></div>
-        <div className="border rounded-lg bg-white p-3"><div className="text-xs text-gray-500">数据库已匹配</div><div className="text-2xl font-bold">{goldenRows.length}</div></div>
-        <div className="border rounded-lg bg-white p-3"><div className="text-xs text-gray-500">VERIFIED</div><div className="text-2xl font-bold">{goldenVerified}</div></div>
-        <div className="border rounded-lg bg-white p-3"><div className="text-xs text-gray-500">CONFLICT</div><div className="text-2xl font-bold">{goldenConflict}</div></div>
-        <div className="border rounded-lg bg-white p-3"><div className="text-xs text-gray-500">READY</div><div className="text-2xl font-bold">{goldenReady}</div></div>
+        <div className="border rounded-lg bg-white p-3"><div className="text-xs text-gray-500">黄金样本已匹配</div><div className="text-2xl font-bold">{goldenRows.length}</div></div>
+        <div className="border rounded-lg bg-white p-3"><div className="text-xs text-gray-500">黄金样本已核验</div><div className="text-2xl font-bold">{goldenVerified}</div></div>
+        <div className="border rounded-lg bg-white p-3"><div className="text-xs text-gray-500">黄金样本冲突</div><div className="text-2xl font-bold">{goldenConflict}</div></div>
+        <div className="border rounded-lg bg-white p-3"><div className="text-xs text-gray-500">黄金样本可公开</div><div className="text-2xl font-bold">{goldenReady}</div></div>
       </div>
 
       <form method="GET" className="bg-white rounded-lg border p-4 grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
@@ -138,15 +132,15 @@ export default async function AdminPartNumbersPage({
           </select>
         </div>
         <div>
-          <label className="block text-xs text-gray-500 mb-1">Verification</label>
+          <label className="block text-xs text-gray-500 mb-1">核验状态</label>
           <select name="verification" defaultValue={verification} className="border rounded px-3 py-2 text-sm w-full">
-            <option value="">全部</option>{verificationOptions.map((x) => <option key={x} value={x}>{x}</option>)}
+            <option value="">全部</option>{verificationOptions.map((x) => <option key={x} value={x}>{statusLabel("partNumberVerification", x)}</option>)}
           </select>
         </div>
         <div>
-          <label className="block text-xs text-gray-500 mb-1">Publish</label>
+          <label className="block text-xs text-gray-500 mb-1">公开状态</label>
           <select name="publish" defaultValue={publish} className="border rounded px-3 py-2 text-sm w-full">
-            <option value="">全部</option>{publishOptions.map((x) => <option key={x} value={x}>{x}</option>)}
+            <option value="">全部</option>{publishOptions.map((x) => <option key={x} value={x}>{statusLabel("partNumberPublish", x)}</option>)}
           </select>
         </div>
         <div>
@@ -169,15 +163,34 @@ export default async function AdminPartNumbersPage({
         <select name="brandId" className="border rounded px-3 py-2 text-sm"><option value="">选品牌</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
         <select name="equipmentId" className="border rounded px-3 py-2 text-sm"><option value="">选设备</option>{equipments.map((e) => <option key={e.id} value={e.id}>{e.model}</option>)}</select>
         <button className="bg-gray-800 text-white px-4 py-2 rounded text-sm">新增件号</button>
+        <Link href="/admin/bulk/part-numbers" className="text-sm text-blue-600 underline">件号 Excel 批量导入</Link>
+        {/* R02-FIX01: reuse registered REAL evidence identities, not free text. */}
+        <div className="w-full border-t pt-2">
+          <div className="text-xs text-gray-600 mb-1">复用已注册真实证据（必选，身份/版本/哈希/授权范围由冻结授权表绑定）：</div>
+          <div className="flex flex-wrap gap-3">
+            {evidenceOptions.length === 0 && <span className="text-xs text-red-600">无可用冻结证据授权表，新增将被拒绝</span>}
+            {evidenceOptions.map((o) => (
+              <label key={o.key} className="inline-flex items-start gap-1 text-xs border rounded px-2 py-1">
+                <input type="checkbox" name="evidenceKeys" value={o.key} />
+                <span>
+                  <span className="font-mono">{o.key}</span>
+                  <span className="block text-gray-500">{o.contentSha256.slice(0, 12)}… · 品牌 {o.allowedBrands.join("/")} · 型号 {o.allowedModels.join("/")}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <input name="evidenceSummary" placeholder="证据摘要（可选，说明能证明什么/不能证明什么）" className="border rounded px-3 py-2 text-sm w-full mt-2" />
+        </div>
       </form>
 
+      <p className="text-xs text-gray-500 md:hidden">表格可左右滑动查看完整信息</p>
       <div className="bg-white rounded-lg border overflow-x-auto">
         <table className="w-full text-sm min-w-[1100px]">
           <thead className="bg-gray-50 border-b">
             <tr>
               <th className="text-left p-3">优先级</th><th className="text-left p-3">件号</th><th className="text-left p-3">名称</th>
-              <th className="text-left p-3">品牌</th><th className="text-left p-3">设备关系</th><th className="text-left p-3">Verification</th>
-              <th className="text-left p-3">Publish</th><th className="text-left p-3">Confidence</th><th className="text-left p-3">产品数</th>
+              <th className="text-left p-3">品牌</th><th className="text-left p-3">设备关系</th><th className="text-left p-3">核验状态</th>
+              <th className="text-left p-3">公开状态</th><th className="text-left p-3">证据可信度</th><th className="text-left p-3">产品数</th>
             </tr>
           </thead>
           <tbody>
@@ -189,10 +202,15 @@ export default async function AdminPartNumbersPage({
                 <td className="p-3 font-mono font-medium"><Link href={`/admin/part-numbers/${p.id}`} className="text-blue-600 hover:underline">{p.number}</Link></td>
                 <td className="p-3"><div>{p.name}</div>{p.nameEn && <div className="text-xs text-gray-500">{p.nameEn}</div>}</td>
                 <td className="p-3">{p.brand?.name || "-"}</td>
-                <td className="p-3">{p.equipmentRelations.map((r) => `${r.equipmentModel.model} (${r.verificationStatus})`).join(" / ") || "-"}</td>
-                <td className="p-3">{badge(p.verificationStatus)}</td>
-                <td className="p-3">{badge(p.publishStatus)}</td>
-                <td className="p-3">{p.confidence}</td>
+                <td className="p-3">{p.equipmentRelations.length === 0 ? "-" : p.equipmentRelations.map((r) => (
+                  <span key={r.id} className="inline-flex items-center gap-1 mr-2">
+                    <span>{r.equipmentModel.model}</span>
+                    <StatusBadge domain="fitmentVerification" value={r.verificationStatus} />
+                  </span>
+                ))}</td>
+                <td className="p-3"><StatusBadge domain="partNumberVerification" value={p.verificationStatus} showRawValue /></td>
+                <td className="p-3"><StatusBadge domain="partNumberPublish" value={p.publishStatus} showRawValue /></td>
+                <td className="p-3"><StatusBadge domain="partNumberConfidence" value={p.confidence} showRawValue /></td>
                 <td className="p-3">{p._count.products}</td>
               </tr>
             ))}

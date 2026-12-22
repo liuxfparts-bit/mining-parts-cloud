@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { PUBLIC_PRODUCT_WHERE_NESTED } from "@/lib/public-product";
-import { normalizePartNumber, PUBLIC_PN_WHERE } from "@/lib/part-number";
+import { normalizePartNumber, PUBLIC_PN_WHERE, PUBLIC_FITMENT_WHERE } from "@/lib/part-number";
 import Pagination from "@/components/Pagination";
 import PartNumberCard from "@/components/PartNumberCard";
 import { Search } from "lucide-react";
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
@@ -23,11 +24,34 @@ export default async function PartNumbersPage({
 }) {
   const q = (searchParams.q || "").trim();
   const normalizedQ = normalizePartNumber(q);
+  const normalizedCollision = normalizedQ
+    ? await prisma.partNumber.count({
+        where: {
+          ...PUBLIC_PN_WHERE,
+          normalizedPartNumber: { equals: normalizedQ, mode: "insensitive" },
+        },
+      })
+    : 0;
   const brandId = searchParams.brandId ? parseInt(searchParams.brandId) : null;
   const equipmentId = searchParams.equipmentId ? parseInt(searchParams.equipmentId) : null;
   const categoryId = searchParams.categoryId ? parseInt(searchParams.categoryId) : null;
   const pageSize = searchParams.pageSize ? Math.min(100, Math.max(10, parseInt(searchParams.pageSize))) : 20;
   const page = searchParams.page ? Math.max(1, parseInt(searchParams.page)) : 1;
+
+  // Phase 1-D: exact HOLD match goes to the neutral notice, not a "nothing found"
+  // list. Only exact input is redirected; normalized collisions never auto-jump.
+  if (q && !brandId && !equipmentId && !categoryId && !q.toUpperCase().startsWith("P1E-TEST-")) {
+    const hold = await prisma.partNumber.findFirst({
+      where: {
+        publishStatus: "HOLD",
+        verificationStatus: { not: "REJECTED" },
+        NOT: { number: { startsWith: "P1E-TEST-" } },
+        number: { equals: q, mode: "insensitive" },
+      },
+      select: { slug: true },
+    });
+    if (hold) redirect(`/part-number/${hold.slug}?fromSearch=${encodeURIComponent(q)}`);
+  }
 
   // P2-1B-1: 公开件号统一执行 VERIFIED + READY 门槛。
   const where: any = { ...PUBLIC_PN_WHERE };
@@ -42,13 +66,13 @@ export default async function PartNumbersPage({
         { nameEn: { contains: q } },
         { brand: { name: { contains: q } } },
         { brand: { nameEn: { contains: q } } },
-        { equipmentRelations: { some: { equipmentModel: { model: { contains: q } } } } },
-        { equipmentRelations: { some: { equipmentModel: { name: { contains: q } } } } },
+        { equipmentRelations: { some: { AND: [PUBLIC_FITMENT_WHERE, { equipmentModel: { model: { contains: q } } }] } } },
+        { equipmentRelations: { some: { AND: [PUBLIC_FITMENT_WHERE, { equipmentModel: { name: { contains: q } } }] } } },
       ],
     });
   }
   if (brandId) and.push({ brandId });
-  if (equipmentId) and.push({ equipmentRelations: { some: { equipmentModelId: equipmentId } } });
+  if (equipmentId) and.push({ equipmentRelations: { some: { ...PUBLIC_FITMENT_WHERE, equipmentModelId: equipmentId } } });
   if (categoryId) and.push({ categoryId });
   if (and.length) where.AND = and;
 
@@ -58,7 +82,7 @@ export default async function PartNumbersPage({
       where,
       include: {
         brand: true,
-        equipmentRelations: { include: { equipmentModel: { include: { brand: true } } } },
+        equipmentRelations: { where: PUBLIC_FITMENT_WHERE, include: { equipmentModel: { include: { brand: true } } } },
         products: { where: PUBLIC_PRODUCT_WHERE_NESTED, include: { supplier: true } },
       },
       orderBy: { number: "asc" },
@@ -123,6 +147,12 @@ export default async function PartNumbersPage({
 
       <p className="text-sm text-muted mb-4">共 {total} 个相关件号</p>
 
+      {normalizedCollision > 1 && (
+        <div className="mb-4 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          检测到 {normalizedCollision} 个公开件号归一化后相同。以下仅展示匹配结果，不自动合并、不推断等效件号。
+        </div>
+      )}
+
       {partNumbers.length === 0 ? (
         <div className="bg-white border border-line rounded-lg p-10 text-center">
           <p className="mb-3 font-bold text-lg">未找到匹配件号</p>
@@ -145,6 +175,7 @@ export default async function PartNumbersPage({
                 equipmentModel={p.equipmentRelations.map((r) => r.equipmentModel.model).join(" / ") || undefined}
                 supplierCount={publishedSuppliers}
                 minPrice={prices.length > 0 ? Math.min(...prices) : null}
+                verificationStatus={p.verificationStatus}
               />
             );
           })}

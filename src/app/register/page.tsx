@@ -1,6 +1,7 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { validateRegistration } from "@/lib/registration-validation";
+import { Suspense, useState, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 export default function RegisterPage() {
@@ -16,6 +17,7 @@ function RegisterInner() {
   const searchParams = useSearchParams();
   const inviteToken = searchParams.get("token") || "";
   const inviteRole = searchParams.get("role") || "";
+  const submitting = useRef(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
@@ -23,6 +25,8 @@ function RegisterInner() {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
     setError("");
     setLoading(true);
 
@@ -35,23 +39,23 @@ function RegisterInner() {
     const password = data.get("password") as string;
     const role: "SUPPLIER" | "BUYER" = accountType;
 
-    // 前端校验
-    if (role === "SUPPLIER" && !company) return setError("供应商注册请填写企业全称"), setLoading(false);
-    if (!contactName) return setError("请填写联系人姓名"), setLoading(false);
-    if (!phone) return setError("请填写手机号/WhatsApp"), setLoading(false);
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError("请填写正确的邮箱"), setLoading(false);
-    if (!password || password.length < 6) return setError("密码至少6位"), setLoading(false);
+    const validation = validateRegistration({ company, contactName, phone, email, password, role, token: inviteToken });
+    if (!validation.ok) {
+      setError(validation.message); setLoading(false); submitting.current = false; return;
+    }
+    let completed = false;
 
     try {
       const res = await fetch("/api/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ company, contactName, phone, email, password, role, token: inviteToken }),
+        body: JSON.stringify(validation.value),
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
         setError(json.message || "注册失败，请稍后重试");
       } else {
+        completed = true;
         setSuccess(true);
         const loginUrl = inviteToken
           ? `/login?token=${encodeURIComponent(inviteToken)}&registered=1`
@@ -61,7 +65,7 @@ function RegisterInner() {
     } catch {
       setError("网络错误，请检查连接后重试");
     } finally {
-      setLoading(false);
+      if (!completed) { setLoading(false); submitting.current = false; }
     }
   }
 
@@ -69,23 +73,13 @@ function RegisterInner() {
     <div className="container py-[42px]">
       <div className="max-w-[800px] mx-auto">
         <div className="text-center mb-10">
-          <h1 className="text-3xl font-bold mb-3">免费入驻矿配云</h1>
-          <p className="text-lg text-gray-500">展示您的矿山设备与配件业务</p>
+          <h1 className="text-3xl font-bold mb-3">{accountType === "SUPPLIER" ? "免费入驻矿配云" : "创建采购商账号"}</h1>
+          <p className="text-lg text-gray-500">{accountType === "SUPPLIER" ? "创建账号后完善企业资料，提交平台审核" : "创建账号后进入采购商工作台，完善企业资料"}</p>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3 mb-8">
-          {[
-            { n: "01", t: "企业信息" }, { n: "02", t: "联系方式" },
-            { n: "03", t: "主营品牌" }, { n: "04", t: "主营设备" },
-            { n: "05", t: "主营产品" }, { n: "06", t: "企业介绍" },
-            { n: "07", t: "上传产品" },
-          ].map((s) => (
-            <div key={s.n} className="bg-white border rounded-lg p-4 text-center">
-              <div className="text-blue-600 font-bold">{s.n}</div>
-              <div className="text-sm font-medium mt-1">{s.t}</div>
-            </div>
-          ))}
-        </div>
+        <p className="text-center text-sm text-slate-500 mb-8">
+          {accountType === "SUPPLIER" ? "创建账号 → 完善企业资料 → 平台审核" : "创建账号 → 登录工作台 → 完善企业资料"}
+        </p>
 
         <div className="bg-white border rounded-lg p-8">
           <h2 className="text-xl font-bold mb-6">创建账号</h2>
@@ -116,13 +110,13 @@ function RegisterInner() {
             <input name="contactName" className="w-full border rounded-md px-3 py-2.5 text-sm" placeholder="联系人姓名 *" required />
             <input name="phone" className="w-full border rounded-md px-3 py-2.5 text-sm" placeholder="手机号 / WhatsApp *" required />
             <input name="email" type="email" className="w-full border rounded-md px-3 py-2.5 text-sm" placeholder="工作邮箱 *" required />
-            <input name="password" type="password" minLength={6} className="w-full border rounded-md px-3 py-2.5 text-sm" placeholder="设置密码（至少6位）*" required />
+            <input name="password" type="password" minLength={8} className="w-full border rounded-md px-3 py-2.5 text-sm" placeholder="设置密码（至少8位，最多72字节）*" required />
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || success}
               className="w-full bg-blue-600 text-white font-bold py-3 rounded-md hover:bg-blue-700 disabled:opacity-50"
             >
-              {loading ? "注册中..." : "免费注册并入驻"}
+              {success ? "注册成功，正在跳转..." : loading ? "注册中..." : accountType === "SUPPLIER" ? "免费注册并入驻" : "创建采购商账号"}
             </button>
           </form>
 

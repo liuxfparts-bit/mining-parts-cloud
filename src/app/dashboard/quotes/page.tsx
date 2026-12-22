@@ -6,15 +6,10 @@ import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import { getCompanyUserIds } from "@/lib/buyer-company";
 import Pagination from "@/components/Pagination";
+import StatusBadge from "@/components/StatusBadge";
+import { statusLabel } from "@/lib/status-labels";
 
 const PAGE_SIZES = [10, 20, 50];
-
-const statusMap: Record<string, { label: string; cls: string }> = {
-  PENDING: { label: "待处理", cls: "bg-amber-50 text-amber-700" },
-  ACCEPTED: { label: "已接受", cls: "bg-green-50 text-green-700" },
-  REJECTED: { label: "已拒绝", cls: "bg-red-50 text-red-600" },
-  WITHDRAWN: { label: "已撤回", cls: "bg-gray-100 text-gray-500" },
-};
 
 export default async function BuyerQuotes({
   searchParams,
@@ -97,7 +92,7 @@ export default async function BuyerQuotes({
           >
             {statusOptions.map((s) => (
               <option key={s} value={s}>
-                {s === "ALL" ? "全部状态" : statusMap[s]?.label || s}
+                {s === "ALL" ? "全部状态" : statusLabel("quoteStatus", s)}
               </option>
             ))}
           </select>
@@ -136,7 +131,6 @@ export default async function BuyerQuotes({
                 </thead>
                 <tbody>
                   {quotes.map((qt) => {
-                    const st = statusMap[qt.status] || { label: qt.status, cls: "bg-gray-100 text-gray-600" };
                     const itemTotal = qt.rfq?._count?.items || 0;
                     return (
                       <tr key={qt.id} className="border-t border-slate-100 hover:bg-slate-50/60">
@@ -154,7 +148,7 @@ export default async function BuyerQuotes({
                         </td>
                         <td className="px-4 py-3 text-slate-500">{qt.currency || "CNY"}</td>
                         <td className="px-4 py-3">
-                          <span className={`text-[11px] px-2 py-0.5 rounded ${st.cls}`}>{st.label}</span>
+                          <StatusBadge domain="quoteStatus" value={qt.status} showRawValue />
                         </td>
                         <td className="px-4 py-3 text-slate-400 text-xs whitespace-nowrap">
                           {new Date(qt.createdAt).toLocaleString("zh-CN")}
@@ -178,7 +172,6 @@ export default async function BuyerQuotes({
           {/* 手机卡片 */}
           <div className="md:hidden space-y-3">
             {quotes.map((qt) => {
-              const st = statusMap[qt.status] || { label: qt.status, cls: "bg-gray-100 text-gray-600" };
               return (
                 <div key={qt.id} className="bg-white rounded-xl border border-slate-200/80 shadow-sm p-4">
                   <div className="flex items-start justify-between gap-2">
@@ -188,7 +181,7 @@ export default async function BuyerQuotes({
                         {qt.rfq?.rfqNo || `#${qt.rfqId}`}
                       </div>
                     </div>
-                    <span className={`shrink-0 text-[11px] px-2 py-0.5 rounded ${st.cls}`}>{st.label}</span>
+                    <StatusBadge domain="quoteStatus" value={qt.status} showRawValue />
                   </div>
                   <div className="mt-2 text-sm text-slate-600">
                     供应商：<span className="font-medium">{qt.supplier?.name || "外部供应商"}</span>

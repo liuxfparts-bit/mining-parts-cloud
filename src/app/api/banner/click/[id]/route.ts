@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(_: Request, { params }: { params: { id: string } }) {
-  const base = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost";
+  const base = process.env.NEXT_PUBLIC_SITE_URL || "https://www.kuangpeiyun.com";
   try {
     const id = parseInt(params.id);
     if (isNaN(id)) return NextResponse.redirect(new URL("/", base));

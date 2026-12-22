@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getBuyerCompanyForUser, BUYER_VERIFY_STATUS_CN, BUYER_LEVEL_CN } from "@/lib/buyer-company";
+import { getBuyerCompanyForUser, BUYER_LEVEL_CN } from "@/lib/buyer-company";
+import { statusLabel } from "@/lib/status-labels";
 import { UserCircle } from "lucide-react";
 
 export default async function BuyerProfilePage() {
@@ -41,7 +42,7 @@ export default async function BuyerProfilePage() {
             ["岗位角色", user.position || "采购员"],
             ["手机号", user.phone || "未填写"],
             ["所属企业", company?.companyName || "未认证"],
-            ["企业认证", company ? BUYER_VERIFY_STATUS_CN[company.verifiedStatus] : "未提交"],
+            ["企业认证", company ? statusLabel("buyerVerification", company.verifiedStatus) : "未提交"],
             ["企业等级", company ? `${BUYER_LEVEL_CN[company.level]}会员` : "-"],
             ["注册时间", new Date(user.createdAt).toLocaleDateString("zh-CN")],
           ].map(([k, v]) => (

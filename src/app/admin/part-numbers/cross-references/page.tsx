@@ -2,41 +2,30 @@ export const dynamic = "force-dynamic";
 
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
+import StatusBadge from "@/components/StatusBadge";
 
 // Relation Type 显示配置（badge 颜色 + 提示文案）
 const RELATION_TYPE_META: Record<string, { label: string; badgeClass: string; tooltip: string }> = {
   SAME_PART: {
-    label: "SAME_PART",
+    label: "相同件 SAME_PART",
     badgeClass: "bg-purple-100 text-purple-700",
     tooltip: "完全相同件（同一物理件，不同命名/编号体系）",
   },
   CROSS_REFERENCE: {
-    label: "CROSS_REFERENCE",
+    label: "交叉引用 CROSS_REFERENCE",
     badgeClass: "bg-blue-100 text-blue-700",
     tooltip: "交叉引用（可互换/替代，非完全相同）",
   },
   POSSIBLE_MATCH: {
-    label: "POSSIBLE_MATCH",
+    label: "候选匹配 POSSIBLE_MATCH",
     badgeClass: "bg-amber-100 text-amber-700",
     tooltip: "候选匹配：技术等价性尚未确认，不代表可互换/替代",
   },
   SUPERSEDES: {
-    label: "SUPERSEDES",
+    label: "替代关系 SUPERSEDES",
     badgeClass: "bg-gray-100 text-gray-700",
     tooltip: "有向关系：source 替代 target（新件替代旧件）",
   },
-};
-
-const VERIFICATION_STATUS_META: Record<string, { label: string; badgeClass: string }> = {
-  CANDIDATE: { label: "待核实", badgeClass: "bg-amber-100 text-amber-700" },
-  VERIFIED: { label: "已验证", badgeClass: "bg-green-100 text-green-700" },
-  REJECTED: { label: "已驳回", badgeClass: "bg-red-100 text-red-700" },
-};
-
-const CONFIDENCE_META: Record<string, string> = {
-  HIGH: "bg-green-50 text-green-700",
-  MEDIUM: "bg-gray-50 text-gray-600",
-  LOW: "bg-red-50 text-red-600",
 };
 
 export default async function AdminCrossReferencesPage({
@@ -139,19 +128,19 @@ export default async function AdminCrossReferencesPage({
       {/* 顶部统计 */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
         <div className="bg-white rounded-lg border p-3">
-          <div className="text-xs text-gray-500">Total</div>
+          <div className="text-xs text-gray-500">全部</div>
           <div className="text-2xl font-bold">{totalAll}</div>
         </div>
         <div className="bg-white rounded-lg border p-3">
-          <div className="text-xs text-gray-500">待核实 CANDIDATE</div>
+          <div className="text-xs text-gray-500">待核实</div>
           <div className="text-2xl font-bold text-amber-600">{candidateCount}</div>
         </div>
         <div className="bg-white rounded-lg border p-3">
-          <div className="text-xs text-gray-500">已验证 VERIFIED</div>
+          <div className="text-xs text-gray-500">已核验</div>
           <div className="text-2xl font-bold text-green-600">{verifiedCount}</div>
         </div>
         <div className="bg-white rounded-lg border p-3">
-          <div className="text-xs text-gray-500">已驳回 REJECTED</div>
+          <div className="text-xs text-gray-500">已驳回</div>
           <div className="text-2xl font-bold text-red-600">{rejectedCount}</div>
         </div>
       </div>
@@ -168,11 +157,11 @@ export default async function AdminCrossReferencesPage({
           />
         </div>
         <div>
-          <label className="block text-xs text-gray-500 mb-1">验证状态</label>
+          <label className="block text-xs text-gray-500 mb-1">核验状态</label>
           <select name="status" defaultValue={statusFilter} className="border rounded px-3 py-2 text-sm">
             <option value="ALL">全部</option>
             <option value="CANDIDATE">待核实</option>
-            <option value="VERIFIED">已验证</option>
+            <option value="VERIFIED">已核验</option>
             <option value="REJECTED">已驳回</option>
           </select>
         </div>
@@ -200,8 +189,8 @@ export default async function AdminCrossReferencesPage({
               <th className="text-left p-3">当前件号</th>
               <th className="text-left p-3">关联件号</th>
               <th className="text-left p-3">关系类型</th>
-              <th className="text-left p-3">验证状态</th>
-              <th className="text-left p-3">置信度</th>
+              <th className="text-left p-3">核验状态</th>
+              <th className="text-left p-3">证据可信度</th>
               <th className="text-left p-3">证据</th>
               <th className="text-left p-3">创建时间</th>
               <th className="text-left p-3">操作</th>
@@ -220,10 +209,6 @@ export default async function AdminCrossReferencesPage({
                   label: cr.relationType,
                   badgeClass: "bg-gray-100 text-gray-700",
                   tooltip: "",
-                };
-                const vsMeta = VERIFICATION_STATUS_META[cr.verificationStatus] || {
-                  label: cr.verificationStatus,
-                  badgeClass: "bg-gray-100 text-gray-700",
                 };
                 return (
                   <tr key={cr.id} className="border-b hover:bg-gray-50">
@@ -244,12 +229,10 @@ export default async function AdminCrossReferencesPage({
                       </span>
                     </td>
                     <td className="p-3">
-                      <span className={`text-xs px-2 py-1 rounded ${vsMeta.badgeClass}`}>{vsMeta.label}</span>
+                      <StatusBadge domain="crossReferenceVerification" value={cr.verificationStatus} showRawValue />
                     </td>
                     <td className="p-3">
-                      <span className={`text-xs px-2 py-1 rounded ${CONFIDENCE_META[cr.confidence] || "bg-gray-50"}`}>
-                        {cr.confidence}
-                      </span>
+                      <StatusBadge domain="partNumberConfidence" value={cr.confidence} showRawValue />
                     </td>
                     <td className="p-3 max-w-[200px]">
                       <div className="text-xs text-gray-600 truncate" title={cr.evidenceSummary || ""}>

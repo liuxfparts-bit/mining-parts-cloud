@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
+import { PUBLIC_PN_WHERE } from "@/lib/part-number";
 
 export const dynamic = "force-dynamic";
 
@@ -11,8 +12,8 @@ export default async function BrandsPage() {
       select: { id: true, slug: true, name: true, nameEn: true, country: true, logo: true },
       orderBy: { name: "asc" },
     });
-  } catch (e) {
-    console.error("【/brands 页数据加载失败堆栈】:", e);
+  } catch {
+    console.error("[brands] data load failed", { code: "BRANDS_LOAD_FAILED" });
     brands = [];
   }
 
@@ -20,8 +21,8 @@ export default async function BrandsPage() {
   const countsMap: Record<number, { equipment: number; partNumbers: number }> = {};
   try {
     const [eqGroups, pnGroups] = await Promise.all([
-      prisma.equipment.groupBy({ by: ["brandId"], _count: true }),
-      prisma.partNumber.groupBy({ by: ["brandId"], where: { publishStatus: "READY" }, _count: true }),
+      prisma.equipment.groupBy({ by: ["brandId"], where: { status: "ACTIVE" }, _count: true }),
+      prisma.partNumber.groupBy({ by: ["brandId"], where: PUBLIC_PN_WHERE, _count: true }),
     ]);
     for (const g of eqGroups) if (g.brandId) countsMap[g.brandId] = { equipment: g._count, partNumbers: 0 };
     for (const g of pnGroups) {
@@ -29,8 +30,8 @@ export default async function BrandsPage() {
       if (!countsMap[g.brandId]) countsMap[g.brandId] = { equipment: 0, partNumbers: 0 };
       countsMap[g.brandId].partNumbers = g._count;
     }
-  } catch (e) {
-    console.error("【/brands 统计失败】:", e);
+  } catch {
+    console.error("[brands] counts failed", { code: "BRANDS_COUNTS_FAILED" });
   }
 
   const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");

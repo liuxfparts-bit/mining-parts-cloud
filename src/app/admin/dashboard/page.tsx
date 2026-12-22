@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import { verifiedStatusCN } from "@/lib/verify-status";
+import { getRelationReviewCounts } from "@/lib/relation-applications";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,10 @@ export default async function AdminDashboard() {
   let recentSuppliers: any[] = [];
   let recentRfqs: any[] = [];
   let loadError = "";
+  let relationPending: number | null = null;
+  let relationNeedsInfo: number | null = null;
+  let relationPendingDetail = "";
+  let relationNeedsInfoDetail = "";
 
   try {
     const results = await Promise.allSettled([
@@ -23,10 +28,17 @@ export default async function AdminDashboard() {
       prisma.supplier.findMany({ orderBy: { createdAt: "desc" }, take: 5 }),
       prisma.rFQ.findMany({ include: { partNumber: true }, orderBy: { createdAt: "desc" }, take: 5 }),
       prisma.banner.count().catch(() => 0),
+      getRelationReviewCounts().catch(() => null),
     ]);
-    const [brands, equipment, parts, products, suppliers, rfqs, quotes, pendingSuppliers, sList, rList, bannerCount] = results;
+    const [brands, equipment, parts, products, suppliers, rfqs, quotes, pendingSuppliers, sList, rList, bannerCount, relationCounts] = results;
     recentSuppliers = sList.status === "fulfilled" ? sList.value : [];
     recentRfqs = rList.status === "fulfilled" ? rList.value : [];
+    if (relationCounts.status === "fulfilled" && relationCounts.value) {
+      relationPending = relationCounts.value.pending;
+      relationNeedsInfo = relationCounts.value.needsInfo;
+      relationPendingDetail = `设备适配 ${relationCounts.value.fitmentPending} · 替代件 ${relationCounts.value.crossReferencePending}`;
+      relationNeedsInfoDetail = `设备适配 ${relationCounts.value.fitmentNeedsInfo} · 替代件 ${relationCounts.value.crossReferenceNeedsInfo}`;
+    }
     stats = [
       { label: "企业总数", value: suppliers.status === "fulfilled" ? suppliers.value : 0, href: "/admin/suppliers" },
       { label: "待审核企业", value: pendingSuppliers.status === "fulfilled" ? pendingSuppliers.value : 0, href: "/admin/verification", warn: true },
@@ -49,6 +61,27 @@ export default async function AdminDashboard() {
       {loadError && (
         <div className="p-4 mb-4 bg-red-50 text-red-700 rounded">部分统计加载失败：{loadError}</div>
       )}
+
+      <div className="mb-8">
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-lg font-bold">关系审核待办</h2>
+          <span className="text-xs text-gray-500">来自关系申请表的实时计数；提交或补充后刷新即可更新</span>
+        </div>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <Link href="/admin/relation-applications?status=PENDING" className="rounded-lg border border-amber-300 bg-amber-50 p-5 transition-shadow hover:shadow-md">
+            <div className="text-3xl font-bold text-amber-700">{relationPending ?? "—"}</div>
+            <div className="mt-1 text-sm font-medium text-amber-900">关系申请待审核</div>
+            <div className="mt-1 text-xs text-amber-700">{relationPendingDetail || "计数暂不可用"}</div>
+            <div className="mt-2 text-xs text-amber-800">点击进入待审核队列 →</div>
+          </Link>
+          <Link href="/admin/relation-applications?status=NEEDS_INFO" className="rounded-lg border border-orange-300 bg-orange-50 p-5 transition-shadow hover:shadow-md">
+            <div className="text-3xl font-bold text-orange-700">{relationNeedsInfo ?? "—"}</div>
+            <div className="mt-1 text-sm font-medium text-orange-900">等待供应商补充材料</div>
+            <div className="mt-1 text-xs text-orange-700">{relationNeedsInfoDetail || "计数暂不可用"}</div>
+            <div className="mt-2 text-xs text-orange-800">点击进入待补充队列 →</div>
+          </Link>
+        </div>
+      </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
         {stats.map((s) => (

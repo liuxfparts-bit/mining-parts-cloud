@@ -4,15 +4,11 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import StatusBadge from "@/components/StatusBadge";
+import { SUPPLIER_BUYER_CONTACT_DISCLOSURE_APPROVED } from "@/lib/rfq-dto";
+import { OPERATING_AUTHENTICITY_WHERE } from "@/lib/rfq-operating";
 
 const PAGE_SIZES = [20, 50, 100];
-
-const QUOTE_STATUS_CN: Record<string, { label: string; cls: string }> = {
-  PENDING: { label: "已提交 · 采购商比价中", cls: "bg-blue-50 text-blue-700" },
-  ACCEPTED: { label: "已中标", cls: "bg-green-50 text-green-700" },
-  REJECTED: { label: "未中标", cls: "bg-gray-100 text-gray-500" },
-  WITHDRAWN: { label: "已撤回", cls: "bg-red-50 text-red-600" },
-};
 
 export default async function SupplierQuotes({
   searchParams,
@@ -32,10 +28,17 @@ export default async function SupplierQuotes({
     ? parseInt(searchParams.pageSize || "20")
     : 20;
 
-  // ===== 数据库级 WHERE：当前供应商 + 可选关键词（询价标题 / RFQ编号 / 件号 / 配件名）=====
-  const where: Record<string, unknown> = { supplierId: user.supplierId };
+  // ===== 数据库级 WHERE：当前供应商 + 正式经营（REAL）+ 可选关键词 =====
+  // C-F02：TEST/UNKNOWN 属于隔离/审计记录，不进入供应商正式经营列表。
+  // 门禁落在 RFQ 真实性上，与 api/quote、rfq/[id]、导出等已落实入口同一口径；
+  // 管理员仍可通过 /admin/quotes 审计与恢复。
+  const where: Record<string, unknown> = {
+    supplierId: user.supplierId,
+    rfq: { ...OPERATING_AUTHENTICITY_WHERE },
+  };
   if (q) {
     where.rfq = {
+      ...OPERATING_AUTHENTICITY_WHERE,
       OR: [
         { title: { contains: q, mode: "insensitive" } },
         { rfqNo: { contains: q, mode: "insensitive" } },
@@ -132,7 +135,6 @@ export default async function SupplierQuotes({
             </thead>
             <tbody>
               {quotes.map((qo) => {
-                const st = QUOTE_STATUS_CN[qo.status] || { label: qo.status, cls: "bg-gray-100 text-gray-500" };
                 const totalItems = qo.rfq._count.items;
                 const leadTimes = Array.from(
                   new Set(qo.items.map((i) => i.leadTime).filter((v): v is string => !!v)),
@@ -154,7 +156,10 @@ export default async function SupplierQuotes({
                     <td className="px-4 py-3">
                       <div className="font-medium text-slate-800 max-w-[220px] truncate">{qo.rfq.title}</div>
                       <div className="text-[11px] font-mono text-slate-400 mt-0.5">
-                        {qo.rfq.rfqNo || `#${qo.rfq.id}`} · 采购方 {qo.rfq.contactName || "—"}
+                        {qo.rfq.rfqNo || `#${qo.rfq.id}`}
+                        {SUPPLIER_BUYER_CONTACT_DISCLOSURE_APPROVED && qo.rfq.contactName
+                          ? ` · 采购方 ${qo.rfq.contactName}`
+                          : ""}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600 whitespace-nowrap">
@@ -169,7 +174,7 @@ export default async function SupplierQuotes({
                       {new Date(qo.createdAt).toLocaleString("zh-CN")}
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`inline-block text-[11px] px-2 py-0.5 rounded ${st.cls}`}>{st.label}</span>
+                      <StatusBadge domain="quoteStatus" value={qo.status} showRawValue />
                     </td>
                     <td className="px-4 py-3">
                       <Link

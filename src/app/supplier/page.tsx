@@ -1,8 +1,13 @@
 export const dynamic = "force-dynamic";
 
-import { auth } from "@/lib/auth";
+import SupplierReviewStatus from "@/components/SupplierReviewStatus";
+import SupplierRelationStatusPanel from "@/components/SupplierRelationStatusPanel";
+import SupplierProductReviewPanel from "./SupplierProductReviewPanel";
+import { requireSupplierPageUser } from "@/lib/supplier-page-access";
 import { prisma } from "@/lib/prisma";
+import { getSupplierRelationStatusOverview } from "@/lib/relation-applications";
 import Link from "next/link";
+import StatusBadge from "@/components/StatusBadge";
 import {
   Package,
   FileSearch,
@@ -19,9 +24,7 @@ import {
 const MEMBER_CN: Record<string, string> = { FREE: "免费会员", BRONZE: "铜牌会员", SILVER: "银牌会员", GOLD: "金牌会员" };
 
 export default async function SupplierHome() {
-  const session = await auth();
-  const email = (session?.user as any)?.email;
-  const user = await prisma.user.findUnique({ where: { email: String(email).toLowerCase() } });
+  const user = await requireSupplierPageUser();
   if (!user?.supplierId) {
     return (
       <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm p-12 text-center text-sm text-slate-400">
@@ -38,6 +41,7 @@ export default async function SupplierHome() {
       shortName: true,
       memberLevel: true,
       verifiedStatus: true,
+      rejectionReason: true,
       contactName: true,
       mobile: true,
       email: true,
@@ -75,6 +79,10 @@ export default async function SupplierHome() {
       supplierId: supplier.id,
       status: { in: ["PENDING_VIEW", "VIEWED", "ACCEPTED"] },
     },
+  });
+
+  const totalInvitations = await prisma.rFQInvitation.count({
+    where: { supplierId: supplier.id, status: { not: "REJECTED" } },
   });
 
   // 本月已报价
@@ -127,6 +135,7 @@ export default async function SupplierHome() {
   });
 
   const memberLevelCn = MEMBER_CN[supplier.memberLevel] || supplier.memberLevel;
+  const relationOverview = await getSupplierRelationStatusOverview(supplier.id);
 
   const statCards = [
     {
@@ -147,8 +156,8 @@ export default async function SupplierHome() {
     },
     {
       label: "询价邀请",
-      value: pendingInvitations,
-      sub: "采购商定向邀请",
+      value: totalInvitations,
+      sub: pendingInvitations > 0 ? `${pendingInvitations} 条待处理` : "全部邀请（含已报价）",
       icon: Send,
       iconCls: "bg-green-50 text-green-600",
       highlight: pendingInvitations > 0,
@@ -174,6 +183,7 @@ export default async function SupplierHome() {
 
   return (
     <div className="space-y-5">
+      <SupplierReviewStatus status={supplier.verifiedStatus} reason={supplier.rejectionReason} />
       {/* ===== 顶部欢迎条 ===== */}
       <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm p-5 flex flex-wrap items-center gap-4">
         <div className="min-w-0 flex-1">
@@ -182,11 +192,7 @@ export default async function SupplierHome() {
             {supplier.name}
             <span className="mx-2 text-slate-300">|</span>
             <span className="text-slate-600">{memberLevelCn}</span>
-            {supplier.verifiedStatus === "VERIFIED" && (
-              <span className="ml-2 text-[11px] px-2 py-0.5 rounded bg-green-50 text-green-700 border border-green-200">
-                已认证
-              </span>
-            )}
+            <StatusBadge domain="supplierVerification" value={supplier.verifiedStatus} showRawValue className="ml-2 text-[11px] px-2 py-0.5" />
             {supplier.contactName && <span className="ml-2 text-slate-400">联系人：{supplier.contactName}</span>}
           </p>
         </div>
@@ -197,6 +203,11 @@ export default async function SupplierHome() {
           <Building2 className="w-4 h-4" /> 企业资料与认证 <ChevronRight className="w-4 h-4" />
         </Link>
       </div>
+
+      <SupplierRelationStatusPanel overview={relationOverview} />
+
+      {/* ===== 产品审核与发布状态（待办，与通知已读无关） ===== */}
+      <SupplierProductReviewPanel supplierId={supplier.id} />
 
       {/* ===== 4 列核心指标卡 ===== */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

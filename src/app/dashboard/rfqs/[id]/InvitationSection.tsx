@@ -1,17 +1,9 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { INV_STATUS_CN } from "@/lib/rfq-invitation";
+import StatusBadge from "@/components/StatusBadge";
 import { remindInvitationAction } from "./invite-actions";
 
 const PAGE_SIZES = [10, 20, 50];
-const STATUS_CLS: Record<string, string> = {
-  PENDING_VIEW: "bg-gray-100 text-gray-600",
-  VIEWED: "bg-yellow-100 text-yellow-700",
-  ACCEPTED: "bg-blue-100 text-blue-700",
-  QUOTED: "bg-green-100 text-green-700",
-  REJECTED: "bg-red-100 text-red-700",
-  EXPIRED: "bg-gray-200 text-gray-500",
-};
 
 /**
  * 采购商"询价邀请"区块（RFQ 归属校验由父级页面完成）：
@@ -21,12 +13,10 @@ export default async function InvitationSection({
   rfqId,
   page = 1,
   pageSize = 10,
-  canInvite = true,
 }: {
   rfqId: number;
   page?: number;
   pageSize?: number;
-  canInvite?: boolean;
 }) {
   const size = PAGE_SIZES.includes(pageSize) ? pageSize : 10;
 
@@ -55,7 +45,7 @@ export default async function InvitationSection({
     take: size,
   });
 
-  const href = (p: number, s: number) => `/dashboard/rfqs/${rfqId}?invPage=${p}&invPageSize=${s}`;
+  const href = (p: number, s: number) => `/dashboard/rfqs/${rfqId}?invPage=${p}&invPageSize=${s}#rfq-invitations`;
 
   const statCards = [
     { label: "已邀请", value: total, cls: "text-gray-900" },
@@ -73,12 +63,12 @@ export default async function InvitationSection({
           <h2 className="font-bold">询价邀请</h2>
           <p className="text-xs text-gray-400 mt-0.5">通过智能推荐或供应商库邀请供应商报价</p>
         </div>
-        {canInvite && <Link
+        <Link
           href={`/dashboard/rfqs/${rfqId}/invite`}
           className="inline-block bg-blue-600 text-white text-sm px-4 py-2 rounded hover:bg-blue-700"
         >
           + 邀请供应商报价
-        </Link>}
+        </Link>
       </div>
 
       {/* 统计卡片 */}
@@ -94,9 +84,7 @@ export default async function InvitationSection({
       {/* 明细列表 */}
       {invitations.length === 0 ? (
         <div className="border border-dashed rounded-lg p-8 text-center text-gray-400 text-sm">
-          {canInvite
-            ? "尚未邀请供应商。点击右上角「邀请供应商报价」，系统将根据您的询价内容智能推荐精准供应商。"
-            : "尚未邀请供应商。当前询价状态不再接受新的供应商报价。"}
+          尚未邀请供应商。点击右上角「邀请供应商报价」，系统将根据您的询价内容智能推荐精准供应商。
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -127,9 +115,7 @@ export default async function InvitationSection({
                     )}
                   </td>
                   <td className="py-2 px-2">
-                    <span className={`inline-block text-xs px-2 py-0.5 rounded ${STATUS_CLS[inv.status] || "bg-gray-100"}`}>
-                      {INV_STATUS_CN[inv.status] || inv.status}
-                    </span>
+                    <StatusBadge domain="invitationStatus" value={inv.status} />
                     {inv.rejectReason && (
                       <div className="text-xs text-red-500 mt-1 max-w-[180px]">{inv.rejectReason}</div>
                     )}
@@ -139,7 +125,7 @@ export default async function InvitationSection({
                   <td className="py-2 px-2 text-xs text-gray-500">{inv.respondedAt ? inv.respondedAt.toLocaleString("zh-CN") : "—"}</td>
                   <td className="py-2 px-2">
                     <div className="flex gap-2">
-                      {canInvite && (inv.status === "REJECTED" ? (
+                      {inv.status === "REJECTED" ? (
                         <form action={remindInvitationAction}>
                           <input type="hidden" name="invitationId" value={inv.id} />
                           <button className="text-xs text-blue-600 hover:underline">再次邀请</button>
@@ -149,7 +135,7 @@ export default async function InvitationSection({
                           <input type="hidden" name="invitationId" value={inv.id} />
                           <button className="text-xs text-blue-600 hover:underline">再次邀请</button>
                         </form>
-                      ))}
+                      )}
                     </div>
                   </td>
                 </tr>

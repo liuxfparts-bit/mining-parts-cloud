@@ -6,13 +6,8 @@ import { prisma } from "@/lib/prisma";
 import { redirect, notFound } from "next/navigation";
 import { ArrowLeft, Building2, FileText, Paperclip } from "lucide-react";
 import { AcceptQuoteButton } from "@/components/QuoteLifecycleActions";
-
-const statusMap: Record<string, { label: string; cls: string }> = {
-  PENDING: { label: "待处理", cls: "bg-amber-50 text-amber-700" },
-  ACCEPTED: { label: "已接受", cls: "bg-green-50 text-green-700" },
-  REJECTED: { label: "已拒绝", cls: "bg-red-50 text-red-600" },
-  WITHDRAWN: { label: "已撤回", cls: "bg-gray-100 text-gray-500" },
-};
+import StatusBadge from "@/components/StatusBadge";
+import { statusLabel } from "@/lib/status-labels";
 
 function parseAttachments(raw: string | null): string[] {
   if (!raw) return [];
@@ -83,7 +78,6 @@ export default async function QuoteDetail({ params }: { params: { id: string } }
     quote.rfq.companyID != null && user.buyerCompanyId != null && quote.rfq.companyID === user.buyerCompanyId;
   if (quote.rfq.userID !== user.id && !sameCompany) notFound();
 
-  const st = statusMap[quote.status] || { label: quote.status, cls: "bg-gray-100 text-gray-600" };
   const attachments = parseAttachments(quote.attachments);
 
   return (
@@ -102,7 +96,7 @@ export default async function QuoteDetail({ params }: { params: { id: string } }
 
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-bold text-slate-800">报价详情</h1>
-        <span className={`text-xs px-2 py-0.5 rounded ${st.cls}`}>{st.label}</span>
+        <StatusBadge domain="quoteStatus" value={quote.status} showRawValue />
         {quote.status === "PENDING" && ["COLLECTING", "QUOTED"].includes(quote.rfq.status) && (
           <AcceptQuoteButton rfqId={quote.rfq.id} quoteId={quote.id} />
         )}
@@ -118,7 +112,7 @@ export default async function QuoteDetail({ params }: { params: { id: string } }
         <dl className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3 text-sm">
           {[
             ["询价标题", quote.rfq.title],
-            ["询价状态", { COLLECTING: "征集中", QUOTED: "已报价", SELECTED: "已选定", CLOSED: "已关闭", EXPIRED: "已过期" }[quote.rfq.status] || quote.rfq.status],
+            ["询价状态", statusLabel("rfqStatus", quote.rfq.status)],
             ["采购明细", `${quote.rfq._count.items} 项`],
             ["联系人", quote.rfq.contactName],
             ["联系电话", quote.rfq.contactPhone || "-"],
@@ -195,6 +189,15 @@ export default async function QuoteDetail({ params }: { params: { id: string } }
             </div>
           </div>
         </div>
+        <div className="mt-3 text-sm">
+          <span className="text-slate-500">报价有效期：</span>
+          {quote.validUntil ? (
+            <span className={new Date(quote.validUntil).getTime() < Date.now() ? "text-red-600" : "text-slate-700"}>
+              {new Date(quote.validUntil).toLocaleDateString("zh-CN")}
+              {new Date(quote.validUntil).getTime() < Date.now() ? "（已过期，请按规则复核后再接受）" : ""}
+            </span>
+          ) : <span className="text-slate-400">未声明（历史报价不自动补造）</span>}
+        </div>
         {(quote.leadTime || quote.warranty || quote.remarks) && (
           <div className="mt-3 text-sm text-slate-600 space-y-1">
             {quote.leadTime && <div>整体交期：{quote.leadTime}</div>}
@@ -229,6 +232,7 @@ export default async function QuoteDetail({ params }: { params: { id: string } }
         <div className="px-4 py-3 border-b border-slate-100">
           <h2 className="font-semibold text-sm text-slate-700">分项报价明细（{quote.items.length} 项）</h2>
         </div>
+        <p className="px-4 pt-3 text-xs text-slate-500 md:hidden">报价明细可左右滑动查看完整字段</p>
         <div className="overflow-x-auto">
           <table className="w-full text-sm min-w-[860px]">
             <thead className="bg-slate-50 text-xs text-slate-500">

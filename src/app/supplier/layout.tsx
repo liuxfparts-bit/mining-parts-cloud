@@ -1,20 +1,12 @@
 export const dynamic = "force-dynamic";
 
-import { redirect } from "next/navigation";
-import { auth } from "@/lib/auth";
+import { requireSupplierPageUser } from "@/lib/supplier-page-access";
 import { prisma } from "@/lib/prisma";
+import { getSupplierProductTodoCount } from "@/lib/supplier-product-todo";
 import SupplierShell from "./SupplierShell";
 
 export default async function SupplierLayout({ children }: { children: React.ReactNode }) {
-  const s = await auth();
-  if (!s) redirect("/login");
-  const user = await prisma.user.findUnique({
-    where: { email: String((s.user as any).email).toLowerCase() },
-    select: { id: true, name: true, email: true, role: true, supplierId: true },
-  });
-  if (!user) redirect("/login");
-  if (user.role === "ADMIN") redirect("/admin");
-  if (user.role === "BUYER") redirect("/dashboard");
+  const user = await requireSupplierPageUser();
 
   const supplier = user.supplierId
     ? await prisma.supplier.findUnique({
@@ -24,12 +16,22 @@ export default async function SupplierLayout({ children }: { children: React.Rea
     : null;
 
   const unread = await prisma.notification.count({ where: { userId: user.id, readAt: null } });
+  // KPY-OPS-03：产品待处理数取自产品状态与审核记录，与通知已读状态相互独立。
+  const productTodoCount = user.supplierId ? await getSupplierProductTodoCount(user.supplierId) : 0;
+  const recentNotifications = await prisma.notification.findMany({
+    where: { userId: user.id, readAt: null },
+    orderBy: { createdAt: "desc" },
+    take: 5,
+    select: { id: true, title: true, link: true },
+  });
 
   return (
     <SupplierShell
       user={{ name: user.name, email: user.email }}
       supplier={supplier}
       unreadCount={unread}
+      productTodoCount={productTodoCount}
+      recentNotifications={recentNotifications}
     >
       {children}
     </SupplierShell>

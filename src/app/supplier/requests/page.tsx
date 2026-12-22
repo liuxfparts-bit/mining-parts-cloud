@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import StatusBadge from "@/components/StatusBadge";
 
 export const dynamic = "force-dynamic";
 
@@ -32,19 +33,13 @@ export default async function SupplierRequestsPage({
 
   const showToast = searchParams.submitted === "true";
 
-  const statusTag = (s: string) => (
-    <span className={
-      s === "APPROVED" ? "text-green-600" :
-      s === "REJECTED" ? "text-red-600" : "text-amber-600"
-    }>{s}</span>
-  );
-
   return (
     <div className="container py-[42px]">
       <h1 className="text-2xl font-bold mb-4">我的申请</h1>
       {showToast && <div className="bg-green-50 border border-green-200 text-green-700 p-3 rounded mb-4">提交成功，等待管理员审核</div>}
 
       <h2 className="text-lg font-bold mt-6 mb-2">件号申请</h2>
+      <div className="overflow-x-auto">
       <table className="w-full bg-white border rounded text-sm">
         <thead className="bg-slate-50">
           <tr>
@@ -62,7 +57,7 @@ export default async function SupplierRequestsPage({
               <td className="p-2 font-mono font-bold">{r.partNumber}</td>
               <td className="p-2">{r.partName}</td>
               <td className="p-2">{r.brandName}</td>
-              <td className="p-2">{statusTag(r.status)}</td>
+              <td className="p-2"><StatusBadge domain="partNumberRequestStatus" value={r.status} showRawValue /></td>
               <td className="p-2 text-xs text-muted">{r.createdAt.toLocaleDateString()}</td>
               <td className="p-2">
                 {r.status === "APPROVED" && approvedSlugs[r.id] ? (
@@ -76,8 +71,10 @@ export default async function SupplierRequestsPage({
           {pnRequests.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-muted">暂无件号申请</td></tr>}
         </tbody>
       </table>
+      </div>
 
       <h2 className="text-lg font-bold mt-8 mb-2">设备申请</h2>
+      <div className="overflow-x-auto">
       <table className="w-full bg-white border rounded text-sm">
         <thead className="bg-slate-50">
           <tr>
@@ -95,7 +92,7 @@ export default async function SupplierRequestsPage({
               <td className="p-2">{r.brandName}</td>
               <td className="p-2 font-mono font-bold">{r.model}</td>
               <td className="p-2">{r.name}</td>
-              <td className="p-2">{statusTag(r.status)}</td>
+              <td className="p-2"><StatusBadge domain="partNumberRequestStatus" value={r.status} showRawValue /></td>
               <td className="p-2 text-xs text-muted">{r.createdAt.toLocaleDateString()}</td>
               <td className="p-2">{r.reviewReason && <span className="text-xs text-red-500">{r.reviewReason}</span>}</td>
             </tr>
@@ -103,6 +100,7 @@ export default async function SupplierRequestsPage({
           {eqRequests.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-muted">暂无设备申请</td></tr>}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

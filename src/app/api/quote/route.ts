@@ -1,45 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/lib/auth";
-import { canSupplierAccessRfq } from "@/lib/rfq-supplier-access";
-import { markInvitationQuoted } from "@/lib/rfq-invitation";
+import { markInvitationQuoted, markSupplierInvitationsQuoted } from "@/lib/rfq-invitation";
 import { canTransitionRfq } from "@/lib/rfq-lifecycle";
+import { writeBusinessEvent } from "@/lib/analytics";
+import { resolveSupplierWriteAccess } from "@/lib/supplier-write-access";
+import { splitStoredUploadUrls, uploadPrincipal, uploadUrlsBelongToPrincipal } from "@/lib/upload-policy";
+import { evaluateSupplierQuoteQualification, QuoteQualificationError } from "@/lib/quote-qualification";
 
 export async function POST(req: NextRequest) {
-  // ===== 1. Session 鉴权：绝不信任 URL/表单传入的 supplierId =====
-  const s = await auth();
-  if (!s?.user) {
-    return NextResponse.json(
-      { error: "登录凭证已过期，请重新登录", code: "UNAUTHORIZED" },
-      { status: 401 }
-    );
-  }
-  const role = (s.user as any).role;
-  if (role !== "SUPPLIER") {
-    return NextResponse.json({ error: "仅供应商可提交报价", code: "FORBIDDEN" }, { status: 403 });
-  }
-  const uid = parseInt(String((s.user as any).id));
-  const user = await prisma.user.findUnique({
-    where: { id: uid },
-    select: { supplierId: true },
-  });
-  if (!user?.supplierId) {
-    return NextResponse.json({ error: "账号未绑定供应商资料", code: "FORBIDDEN" }, { status: 403 });
-  }
-  const supplierId = user.supplierId;
+  // ===== 1. Canonical supplier write authorization =====
+  const access = await resolveSupplierWriteAccess("BUSINESS");
+  if (!access.ok) return NextResponse.json({ error: access.message, code: access.code }, { status: access.status });
+  const uid = access.userId;
+  const supplierId = access.supplierId;
 
   const formData = await req.formData();
   const rfqId = parseInt(String(formData.get("rfqId") || ""));
   if (!rfqId) return NextResponse.json({ error: "缺少询价单 ID" }, { status: 400 });
 
-  // ===== 2. RFQ 可见性校验 =====
+  // ===== 2. RFQ 可见性与报价资格校验（与 Excel 批量入口共用同一服务端判断）=====
+  // RFQ35-QUOTE-QUALIFICATION-01：原有的 REAL 门禁、可见性、询价状态、G1-plus 判断
+  // 统一抽取到 @/lib/quote-qualification，普通报价与批量报价共用，避免复制两份规则。
+  // 现行结果、拒绝原因（code/reasons）与终态限制保持不变。
   const rfq = await prisma.rFQ.findUnique({ where: { id: rfqId } });
-  if (!rfq) return NextResponse.json({ error: "询价单不存在" }, { status: 404 });
-  if (!canSupplierAccessRfq(rfq, supplierId)) {
-    return NextResponse.json({ error: "无权访问该询价或提交报价", code: "FORBIDDEN" }, { status: 403 });
-  }
-  if (!["COLLECTING", "QUOTED"].includes(rfq.status)) {
-    return NextResponse.json({ error: "该询价已关闭，无法报价" }, { status: 400 });
+  const qualification = await evaluateSupplierQuoteQualification({ supplierId, rfq });
+  if (!qualification.ok) {
+    return NextResponse.json(
+      { error: qualification.error, code: qualification.code, reasons: qualification.reasons },
+      { status: qualification.status }
+    );
   }
 
   // ===== 3. 解析分项报价 =====
@@ -78,6 +67,27 @@ export async function POST(req: NextRequest) {
   } catch {
     attachments = [];
   }
+  attachments = splitStoredUploadUrls(attachments);
+  const previousQuote = await prisma.quote.findFirst({
+    where: { rfqId, supplierId },
+    select: { attachments: true },
+  });
+  const previousAttachments = splitStoredUploadUrls(previousQuote?.attachments);
+  const attachmentPrincipal = uploadPrincipal("SUPPLIER", supplierId);
+  if (!uploadUrlsBelongToPrincipal(attachments, "quote-attachment", attachmentPrincipal, previousAttachments)) {
+    return NextResponse.json({ error: "报价附件不属于当前供应商或上传用途无效" }, { status: 400 });
+  }
+
+  // R04-D05：报价有效期（选填）。历史报价为空即“未知”，不自动补造。
+  const validUntilRaw = String(formData.get("validUntil") || "").trim();
+  let validUntil: Date | null = null;
+  if (validUntilRaw) {
+    const parsed = new Date(validUntilRaw.length === 10 ? `${validUntilRaw}T23:59:59.999Z` : validUntilRaw);
+    if (Number.isNaN(parsed.getTime())) {
+      return NextResponse.json({ error: "报价有效期格式无效" }, { status: 400 });
+    }
+    validUntil = parsed;
+  }
 
   // token 仅用于归因；邀请必须已绑定当前供应商，不授予 RFQ 访问权限。
   const invitationToken = String(formData.get("invitationToken") || "").trim();
@@ -99,9 +109,10 @@ export async function POST(req: NextRequest) {
       // Serialize all submissions for this RFQ before checking its lifecycle or unique quote.
       await tx.$queryRaw`SELECT "id" FROM "RFQ" WHERE "id" = ${rfqId} FOR UPDATE`;
       const lockedRfq = await tx.rFQ.findUnique({ where: { id: rfqId } });
-      if (!lockedRfq || !canSupplierAccessRfq(lockedRfq, supplierId) || !["COLLECTING", "QUOTED"].includes(lockedRfq.status)) {
-        throw new Error("询价当前不能提交报价");
-      }
+      // 事务内以 tx 客户端 + 最新询价记录复核完整资格（企业BUSINESS状态 + 公开资格G1-plus + 终态）。
+      // 与事务外快速失败判断共用同一函数；失败抛结构化错误，事务回滚，原报价/明细/附件不变。
+      const inTxQual = await evaluateSupplierQuoteQualification({ supplierId, rfq: lockedRfq, db: tx as any });
+      if (!inTxQual.ok) throw new QuoteQualificationError(inTxQual);
       // The RFQ row lock serializes competing submissions; the migration's
       // unique(rfqId,supplierId) is the independent database backstop.
       const existing = await tx.quote.findFirst({ where: { rfqId, supplierId } });
@@ -109,7 +120,15 @@ export async function POST(req: NextRequest) {
       const quote =
         existing ||
         (await tx.quote.create({
-          data: { rfqId, supplierId, status: "PENDING" },
+          data: {
+            rfqId,
+            supplierId,
+            status: "PENDING",
+            validUntil,
+            // Inherit the RFQ fact classification. Historical UNKNOWN stays UNKNOWN;
+            // TEST RFQs can never create REAL quotes by accident.
+            businessAuthenticity: lockedRfq!.businessAuthenticity,
+          },
         }));
 
       if (existing) {
@@ -149,13 +168,14 @@ export async function POST(req: NextRequest) {
         data: {
           quotedCount: items.length,
           totalAmount,
+          validUntil,
           attachments: attachments.length ? JSON.stringify(attachments) : null,
           unitPrice: null, // 旧总报价字段置空，统一走分项
           leadTime: null,
         },
       });
 
-      if (lockedRfq.status === "COLLECTING" && canTransitionRfq("COLLECTING", "QUOTED")) {
+      if (lockedRfq!.status === "COLLECTING" && canTransitionRfq("COLLECTING", "QUOTED")) {
         await tx.rFQ.update({ where: { id: rfqId }, data: { status: "QUOTED" } });
       }
 
@@ -163,12 +183,25 @@ export async function POST(req: NextRequest) {
       if (invitationToken) {
         await markInvitationQuoted(invitationToken, rfqId, supplierId, tx);
       }
-      return updated;
+      // R04 / WP3：经询价大厅等无 token 入口提交时同样回写邀请状态；不虚构历史查看时间。
+      const invitationUpdates = await markSupplierInvitationsQuoted(rfqId, supplierId, tx);
+      return { updated, created: !existing, invitationUpdates };
     });
 
-    return NextResponse.json({ ok: true, quoteId: result.id });
+    if (result.created) {
+      await writeBusinessEvent({ eventType: "QUOTE_CREATE", path: `/rfq/${rfqId}/quote`, userId: uid, entityType: "Quote", entityId: result.updated.id, metadata: { rfqId, supplierId, businessAuthenticity: result.updated.businessAuthenticity } });
+    }
+    return NextResponse.json({ ok: true, quoteId: result.updated.id });
   } catch (e) {
-    console.error("【提交报价失败】:", e);
+    // 事务内复核资格失败：还原既有错误原因与 HTTP 语义，事务已回滚。
+    if (e instanceof QuoteQualificationError) {
+      return NextResponse.json(
+        { error: e.message, code: e.code, reasons: e.reasons },
+        { status: e.httpStatus }
+      );
+    }
+    // 只记录固定原因码：异常对象可能包含报价金额/附件路径等业务值。
+    console.error("quote submit failed", { code: "QUOTE_SUBMIT_FAILED" });
     return NextResponse.json({ error: "提交失败，请稍后重试" }, { status: 500 });
   }
 }

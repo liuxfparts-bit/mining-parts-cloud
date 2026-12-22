@@ -6,7 +6,8 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { submitCompanyVerification } from "./actions";
 import ImageUpload from "@/components/ImageUpload";
-import { getBuyerCompanyForUser, BUYER_VERIFY_STATUS_CN, BUYER_LEVEL_CN, BUYER_LEVEL_BADGE } from "@/lib/buyer-company";
+import { getBuyerCompanyForUser, BUYER_LEVEL_CN, BUYER_LEVEL_BADGE } from "@/lib/buyer-company";
+import { statusLabel } from "@/lib/status-labels";
 import { ShieldCheck, Clock, CircleX, Building2 } from "lucide-react";
 
 export default async function BuyerCompanyPage({
@@ -84,7 +85,7 @@ export default async function BuyerCompanyPage({
               ["联系电话", company?.contactPhone || "未填写"],
               ["地区", company?.region || "未填写"],
               ["企业地址", company?.address || "未填写"],
-              ["认证状态", BUYER_VERIFY_STATUS_CN[status]],
+              ["认证状态", statusLabel("buyerVerification", status)],
               ["企业等级", `${BUYER_LEVEL_CN[company?.level || "NORMAL"]}会员`],
             ].map(([k, v]) => (
               <div key={k} className="flex justify-between gap-4 border-b border-slate-50 pb-2">
@@ -119,7 +120,7 @@ export default async function BuyerCompanyPage({
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">统一社会信用代码 / 营业执照号</label>
+              <label className="block text-sm font-medium text-slate-700 mb-1">统一社会信用代码 / 营业执照号（与执照照片至少一项）</label>
               <input
                 name="unifiedCode"
                 defaultValue={company?.unifiedCode || ""}
@@ -128,7 +129,7 @@ export default async function BuyerCompanyPage({
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">营业执照照片</label>
+              <label className="block text-sm font-medium text-slate-700 mb-1">营业执照照片（与代码至少一项）</label>
               <div className="text-xs text-slate-400 mb-1">支持 JPG/PNG</div>
               <ImageUploadClient defaultValue={company?.licenseImage || ""} />
             </div>
@@ -193,5 +194,5 @@ export default async function BuyerCompanyPage({
 
 // 客户端图片上传（避免服务端组件直接渲染文件输入）
 function ImageUploadClient({ defaultValue }: { defaultValue: string }) {
-  return <ImageUpload name="licenseImage" defaultValue={defaultValue} />;
+  return <ImageUpload name="licenseImage" scope="buyer-license" defaultValue={defaultValue} />;
 }

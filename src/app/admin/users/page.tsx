@@ -1,7 +1,11 @@
 export const dynamic = "force-dynamic";
 
+import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import ResetPwButton from "./ResetPwButton";
+import DisableUserButton from "./DisableUserButton";
+import { getAdminContinuityStatus } from "@/lib/security-audit";
+import StatusBadge from "@/components/StatusBadge";
 
 export default async function AdminUsers({
   searchParams,
@@ -13,6 +17,8 @@ export default async function AdminUsers({
   const status = searchParams.status || "";
   const page = Math.max(1, Number(searchParams.page) || 1);
   const pageSize = [20, 50, 100].includes(Number(searchParams.pageSize)) ? Number(searchParams.pageSize) : 20;
+  const session = await auth();
+  const currentUserId = Number((session?.user as any)?.id || 0);
 
   const where: any = {};
   if (q) {
@@ -27,6 +33,7 @@ export default async function AdminUsers({
   if (role) where.role = role;
   if (status) where.status = status;
 
+  const { activeAdminCount, hasRedundancy } = await getAdminContinuityStatus();
   const total = await prisma.user.count({ where });
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const users = await prisma.user.findMany({
@@ -48,7 +55,12 @@ export default async function AdminUsers({
 
   return (
     <div className="p-6">
-      <h1 className="text-xl font-bold mb-4">用户管理（共 {total}）</h1>
+      <div className="mb-4 flex items-center justify-between gap-3"><h1 className="text-xl font-bold">用户管理（共 {total}）</h1><a href="/admin/users/new-admin" className="bg-blue-600 text-white px-4 py-2 rounded text-sm">创建备用管理员</a></div>
+      {!hasRedundancy && (
+        <div className="mb-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          管理员连续性风险：当前仅有 {activeAdminCount} 个 ACTIVE 管理员。生产基线建议至少保留 2 个受控管理员账户，避免单点锁死。
+        </div>
+      )}
 
       <form className="bg-white border rounded p-3 mb-4 flex flex-wrap gap-2 items-center">
         <input name="q" defaultValue={q} placeholder="邮箱/姓名/手机/公司"
@@ -72,8 +84,9 @@ export default async function AdminUsers({
         <button className="bg-blue-600 text-white px-4 py-1.5 rounded text-sm">搜索</button>
       </form>
 
-      <div className="bg-white border rounded-lg overflow-hidden">
-        <table className="w-full text-sm">
+      <p className="text-xs text-gray-500 md:hidden">表格可左右滑动查看完整信息</p>
+      <div className="bg-white border rounded-lg overflow-x-auto">
+        <table className="w-full min-w-[760px] text-sm">
           <thead className="bg-gray-50 border-b">
             <tr>
               <th className="text-left p-3">邮箱</th>
@@ -91,11 +104,16 @@ export default async function AdminUsers({
                 <td className="p-3">{u.email}</td>
                 <td className="p-3">{u.name}</td>
                 <td className="p-3">{u.role}</td>
-                <td className="p-3">{u.status}</td>
+                <td className="p-3"><StatusBadge domain="userStatus" value={u.status} showRawValue /></td>
                 <td className="p-3">{u.supplier?.name || "-"}</td>
                 <td className="p-3">{u.createdAt.toLocaleDateString("zh-CN")}</td>
                 <td className="p-3">
-                  <ResetPwButton userId={u.id} userEmail={u.email} />
+                  <div className="flex flex-wrap gap-x-3 gap-y-1">
+                    <ResetPwButton userId={u.id} userEmail={u.email} />
+                    {u.role === "ADMIN" && u.status === "ACTIVE" && u.id !== currentUserId && (
+                      <DisableUserButton userId={u.id} userEmail={u.email} />
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}

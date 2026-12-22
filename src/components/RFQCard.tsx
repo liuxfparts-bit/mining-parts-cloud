@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Badge } from "./ui/badge";
+import StatusBadge from "./StatusBadge";
 import { MapPin, Package, ListChecks, Factory } from "lucide-react";
 
 interface RFQCardProps {
@@ -15,14 +16,6 @@ interface RFQCardProps {
   status: string;
   createdAt: Date;
 }
-
-const statusMap: Record<string, { label: string; variant: "success" | "secondary" | "outline" | "destructive" }> = {
-  COLLECTING: { label: "待报价", variant: "success" },
-  QUOTED: { label: "报价中", variant: "secondary" },
-  SELECTED: { label: "已选定", variant: "secondary" },
-  CLOSED: { label: "已关闭", variant: "outline" },
-  EXPIRED: { label: "已截止", variant: "destructive" },
-};
 
 export function timeAgo(date: Date): string {
   const diff = Date.now() - new Date(date).getTime();
@@ -49,14 +42,12 @@ export default function RFQCard({
   status,
   createdAt,
 }: RFQCardProps) {
-  const s = statusMap[status] || { label: status, variant: "secondary" as const };
-
   return (
     <div className="bg-white border border-line rounded-lg p-5 hover:shadow-md transition-shadow flex flex-col">
       <Link href={`/rfq/${id}`} className="block flex-1">
         <div className="flex items-start justify-between gap-3 mb-2">
           <h3 className="font-bold text-sm line-clamp-1 hover:text-accent transition-colors">{title}</h3>
-          <Badge variant={s.variant}>{s.label}</Badge>
+          <StatusBadge domain="rfqStatus" value={status} className="shrink-0" />
         </div>
 
         {rfqNo && <div className="font-mono text-xs text-muted mb-2">{rfqNo}</div>}

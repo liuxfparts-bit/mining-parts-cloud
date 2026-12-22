@@ -22,9 +22,11 @@ import {
   Clock,
   CircleX,
   Award,
+  Star,
 } from "lucide-react";
 import UserMenu from "@/components/UserMenu";
-import { BUYER_VERIFY_STATUS_CN, BUYER_LEVEL_CN, BUYER_LEVEL_BADGE } from "@/lib/buyer-company";
+import { statusLabel } from "@/lib/status-labels";
+import { BUYER_LEVEL_CN, BUYER_LEVEL_BADGE } from "@/lib/buyer-company";
 
 interface ShellCompany {
   companyName: string;
@@ -43,6 +45,7 @@ const NAV_GROUPS: { group: string; items: { href: string; label: string; icon: a
     items: [
       { href: "/rfq/create", label: "发布询价", icon: FilePlus2 },
       { href: "/dashboard/rfqs", label: "我的询价", icon: FileText },
+      { href: "/dashboard/favorites", label: "我的收藏", icon: Star },
     ],
   },
   {
@@ -152,7 +155,7 @@ export default function DashboardShell({
                   }`}
                 >
                   <Award className="w-2.5 h-2.5" />
-                  {BUYER_VERIFY_STATUS_CN[status]} · {BUYER_LEVEL_CN[level]}
+                  {statusLabel("buyerVerification", status)} · {BUYER_LEVEL_CN[level]}
                 </span>
               )}
             </div>
@@ -237,7 +240,7 @@ export default function DashboardShell({
             <div className="absolute inset-0 bg-black/40" onClick={() => setMobileOpen(false)} />
             <div className="absolute left-0 top-0 bottom-0 w-72 bg-white shadow-xl flex flex-col">
               <div className="flex items-center justify-between px-4 h-14 border-b border-slate-100">
-                <span className="font-semibold text-sm">{company?.companyName || "采购商工作台"}</span>
+                <span className="font-semibold text-sm">导航菜单</span>
                 <button type="button" onClick={() => setMobileOpen(false)} className="p-1.5 rounded hover:bg-slate-100">
                   <X className="w-5 h-5" />
                 </button>

@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
  */
 
 const BASE_HEADER = ["序号", "件号", "产品名称", "品牌", "设备型号", "数量", "单位"];
-const FIELD_GROUP = ["单价", "币种", "MOQ", "交期", "库存状态", "质保", "付款条件", "Incoterm", "质量等级", "备注"];
+const FIELD_GROUP = ["单价", "币种", "行金额", "MOQ", "交期", "库存状态", "质保", "付款条件", "Incoterm", "质量等级", "有效期", "备注"];
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const id = parseInt(params.id);
@@ -33,10 +33,14 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 
   const user = await prisma.user.findUnique({
     where: { email: String((s.user as any).email).toLowerCase() },
-    select: { id: true, role: true },
+    select: { id: true, role: true, status: true },
   });
   if (!user) {
     return NextResponse.json({ success: false, code: "UNAUTHORIZED", message: "登录凭证无效，请重新登录" }, { status: 401 });
+  }
+  // 禁用/失效账号不得导出经营数据（R04/R13）。
+  if (user.status !== "ACTIVE") {
+    return NextResponse.json({ success: false, code: "ACCOUNT_INACTIVE", message: "账号当前不可用" }, { status: 403 });
   }
 
   const rfq = await prisma.rFQ.findUnique({
@@ -55,6 +59,13 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   const isOwner = rfq.userID === user.id;
   if (!isOwner && !isAdmin) {
     return NextResponse.json({ success: false, code: "FORBIDDEN", message: "无权导出该询价的报价" }, { status: 403 });
+  }
+  // 非管理员只导出正式经营询价；历史 TEST/UNKNOWN 保留在隔离/审计场景，不混入经营导出。
+  if (!isAdmin && rfq.businessAuthenticity !== "REAL") {
+    return NextResponse.json(
+      { success: false, code: "NOT_BUSINESS_RFQ", message: "该询价不是正式经营询价，不能导出" },
+      { status: 403 }
+    );
   }
 
   const items = rfq.items as ComparisonItem[];
@@ -133,9 +144,13 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     ];
     for (const q of colQuotes) {
       const qi = matrix[item.id]?.[q.id] || null;
+      const lineAmount = qi?.unitPrice != null
+        ? `${qi.currency || q.currency || "CNY"} ${(qi.unitPrice * (qi.quantity || item.quantity)).toFixed(2)}`
+        : "未报价";
       row.push(
         qi?.unitPrice ?? "未报价",
         qi?.currency || "—",
+        lineAmount,
         qi?.moq ?? "—",
         qi?.leadTime || "—",
         qi?.stockStatus || "—",
@@ -143,6 +158,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
         q.paymentTerms || "—",
         q.incoterm || "—",
         qi?.quality || "—",
+        q.validUntil ? new Date(q.validUntil).toISOString().slice(0, 10) : "未声明",
         qi?.remarks || "—"
       );
     }
@@ -182,27 +198,40 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   const ws3 = workbook.addWorksheet("供应商汇总", {
     views: [{ state: "frozen", xSplit: 1, ySplit: 1 }],
   });
-  [18, 10, 10, 12, 14, 10, 30].forEach((w, i) => {
+  [18, 10, 10, 12, 14, 18, 18, 12, 10, 24].forEach((w, i) => {
     ws3.getColumn(i + 1).width = Math.min(Math.max(w, 6), 40);
   });
-  ws3.addRow(["供应商", "已报价项", "总项目", "报价覆盖率", "报价币种", "状态", "备注"]);
+  ws3.addRow(["供应商", "已报价项", "总项目", "报价覆盖率", "报价币种", "部分报价金额", "完整报价总额", "有效期", "状态", "备注"]);
   ws3.getRow(1).font = { bold: true };
   for (const q of colQuotes) {
     const quotedItems = q.items.filter((x) => x.unitPrice != null);
     const cnt = quotedItems.length;
     const coverage = totalItems > 0 ? `${((cnt / totalItems) * 100).toFixed(2)}%` : "0.00%";
-    const currencies = Array.from(new Set(quotedItems.map((x) => x.currency || "CNY"))).join(" / ");
+    const currencySet = Array.from(new Set(quotedItems.map((x) => x.currency || "CNY")));
+    const currencies = currencySet.join(" / ");
+    const sumByCurrency = new Map<string, number>();
+    for (const qi of quotedItems) {
+      const cur = qi.currency || "CNY";
+      sumByCurrency.set(cur, (sumByCurrency.get(cur) || 0) + (qi.unitPrice || 0) * (qi.quantity || 0));
+    }
+    const partialText = Array.from(sumByCurrency.entries())
+      .map(([cur, amount]) => `${cur} ${amount.toFixed(2)}`).join(" / ") || "—";
+    const completeText = q.totalAmount != null ? `${currencySet[0] || q.currency || "CNY"} ${q.totalAmount.toFixed(2)}` : "未完成/未报价";
+    const validText = q.validUntil ? new Date(q.validUntil).toISOString().slice(0, 10) : "未声明";
     ws3.addRow([
       q.supplier.shortName || q.supplier.name || "",
       cnt,
       totalItems,
       coverage,
       currencies || q.currency || "CNY",
+      partialText,
+      completeText,
+      validText,
       q.status || "PENDING",
       q.remarks || "",
     ]);
   }
-  ws3.autoFilter = { from: { row: 1, column: 1 }, to: { row: ws3.rowCount, column: 7 } };
+  ws3.autoFilter = { from: { row: 1, column: 1 }, to: { row: ws3.rowCount, column: 10 } };
 
   const buf = await workbook.xlsx.writeBuffer();
 

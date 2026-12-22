@@ -2,15 +2,33 @@ import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { notFound } from "next/navigation";
 import EquipmentCard from "@/components/EquipmentCard";
+import StatusBadge from "@/components/StatusBadge";
+import { PUBLIC_PN_WHERE, PUBLIC_FITMENT_WHERE } from "@/lib/part-number";
 
 export const dynamic = "force-dynamic";
 
 export default async function BrandDetailPage({ params }: { params: { slug: string } }) {
-  const brand = await prisma.brand.findUnique({
-    where: { slug: params.slug },
+  const brand = await prisma.brand.findFirst({
+    where: { slug: params.slug, status: "ACTIVE" },
     include: {
-      equipment: { where: { status: "ACTIVE" }, include: { _count: { select: { partNumberRelations: true } } } },
-      partNumbers: { include: { brand: true, equipmentRelations: { include: { equipmentModel: true } } }, take: 20 },
+      equipment: {
+        where: { status: "ACTIVE" },
+        include: {
+          _count: { select: { partNumberRelations: { where: { partNumber: PUBLIC_PN_WHERE } } } },
+        },
+      },
+      partNumbers: {
+        where: PUBLIC_PN_WHERE,
+        include: {
+          brand: true,
+          equipmentRelations: {
+            where: PUBLIC_FITMENT_WHERE,
+            include: { equipmentModel: true },
+          },
+        },
+        take: 20,
+        orderBy: { number: "asc" },
+      },
     },
   });
   if (!brand) notFound();
@@ -32,7 +50,12 @@ export default async function BrandDetailPage({ params }: { params: { slug: stri
         {brand.partNumbers.map((p) => (
           <div key={p.id} className="flex items-center justify-between p-4 border-b border-line last:border-0">
             <div>
-              <Link href={`/part-number/${p.slug}`} className="font-mono font-bold text-accent hover:underline">{p.number}</Link>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link href={`/part-number/${p.slug}`} className="font-mono font-bold text-accent hover:underline">{p.number}</Link>
+                {p.verificationStatus !== "VERIFIED" && (
+                  <StatusBadge domain="publicPartNumberVerification" value={p.verificationStatus} />
+                )}
+              </div>
               <p className="text-sm text-muted">{p.name}</p>
             </div>
             {p.equipmentRelations.length > 0 && <span className="text-xs text-muted">{p.equipmentRelations.map((r) => r.equipmentModel.model).join(" / ")}</span>}

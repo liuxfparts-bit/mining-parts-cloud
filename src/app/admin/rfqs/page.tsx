@@ -2,14 +2,8 @@ export const dynamic = "force-dynamic";
 
 import { prisma } from "@/lib/prisma";
 import { RowActions } from "./RowActions";
-
-const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
-  COLLECTING: { label: "征集中", cls: "bg-green-100 text-green-700" },
-  CLOSED: { label: "已关闭", cls: "bg-gray-100 text-gray-600" },
-  REJECTED: { label: "已驳回", cls: "bg-red-100 text-red-700" },
-  QUOTED: { label: "已报价", cls: "bg-blue-100 text-blue-700" },
-  SELECTED: { label: "已选定", cls: "bg-blue-100 text-blue-700" },
-};
+import StatusBadge from "@/components/StatusBadge";
+import { statusLabel } from "@/lib/status-labels";
 
 const TYPE_LABEL: Record<string, string> = {
   STOCK: "现货",
@@ -22,7 +16,7 @@ const TYPE_LABEL: Record<string, string> = {
 export default async function AdminRfqsPage({
   searchParams,
 }: {
-  searchParams: { page?: string; pageSize?: string; q?: string; status?: string; type?: string };
+  searchParams: { page?: string; pageSize?: string; q?: string; status?: string; type?: string; authenticity?: string };
 }) {
   const page = Math.max(1, parseInt(searchParams.page || "1") || 1);
   const pageSize = [10, 20, 50, 100].includes(parseInt(searchParams.pageSize || "10"))
@@ -31,10 +25,12 @@ export default async function AdminRfqsPage({
   const q = (searchParams.q || "").trim();
   const status = searchParams.status || "";
   const type = searchParams.type || "";
+  const authenticity = ["REAL", "TEST", "UNKNOWN"].includes(searchParams.authenticity || "") ? searchParams.authenticity! : "";
 
   const where: any = {};
   if (status) where.status = status;
   if (type) where.purchaseType = type;
+  if (authenticity) where.businessAuthenticity = authenticity;
   if (q) {
     where.OR = [
       { rfqNo: { contains: q, mode: "insensitive" } },
@@ -78,6 +74,7 @@ export default async function AdminRfqsPage({
     if (q) sp.set("q", q);
     if (status) sp.set("status", status);
     if (type) sp.set("type", type);
+    if (authenticity) sp.set("authenticity", authenticity);
     if (extra) Object.entries(extra).forEach(([k, v]) => sp.set(k, v));
     return `/admin/rfqs?${sp.toString()}`;
   }
@@ -108,15 +105,22 @@ export default async function AdminRfqsPage({
           className="flex-1 min-w-[200px] h-9 px-3 border rounded text-sm" />
         <select name="status" defaultValue={status} className="h-9 border rounded px-2 text-sm">
           <option value="">全部状态</option>
-          <option value="COLLECTING">征集中</option>
-          <option value="QUOTED">已报价</option>
-          <option value="SELECTED">已选定</option>
-          <option value="CLOSED">已关闭</option>
-          <option value="REJECTED">已驳回</option>
+          <option value="COLLECTING">{statusLabel("rfqStatus", "COLLECTING")}</option>
+          <option value="QUOTED">{statusLabel("rfqStatus", "QUOTED")}</option>
+          <option value="SELECTED">{statusLabel("rfqStatus", "SELECTED")}</option>
+          <option value="CLOSED">{statusLabel("rfqStatus", "CLOSED")}</option>
+          <option value="EXPIRED">{statusLabel("rfqStatus", "EXPIRED")}</option>
+          <option value="REJECTED">{statusLabel("rfqStatus", "REJECTED")}</option>
         </select>
         <select name="type" defaultValue={type} className="h-9 border rounded px-2 text-sm">
           <option value="">全部类型</option>
           {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        <select name="authenticity" defaultValue={authenticity} className="h-9 border rounded px-2 text-sm">
+          <option value="">全部真实性</option>
+          <option value="REAL">REAL 真实业务</option>
+          <option value="TEST">TEST 测试业务</option>
+          <option value="UNKNOWN">UNKNOWN 待归类</option>
         </select>
         <select name="pageSize" defaultValue={pageSize} className="h-9 border rounded px-2 text-sm">
           {[10, 20, 50, 100].map((s) => <option key={s} value={s}>{s} 条/页</option>)}
@@ -125,8 +129,9 @@ export default async function AdminRfqsPage({
         <a href="/admin/rfqs" className="h-9 px-4 border rounded text-sm flex items-center">重置</a>
       </form>
 
-      <div className="bg-white rounded-lg border overflow-hidden">
-        <table className="w-full text-sm">
+      <p className="text-xs text-gray-500 md:hidden">表格可左右滑动查看完整信息</p>
+      <div className="bg-white rounded-lg border overflow-x-auto">
+        <table className="w-full min-w-[1100px] text-sm">
           <thead className="bg-gray-50 border-b">
             <tr>
               <th className="text-left p-3 w-8">#</th>
@@ -138,6 +143,7 @@ export default async function AdminRfqsPage({
               <th className="text-left p-3">报价完成度</th>
               <th className="text-left p-3">类型</th>
               <th className="text-left p-3">状态</th>
+              <th className="text-left p-3">真实性</th>
               <th className="text-left p-3">创建时间</th>
               <th className="text-left p-3">截止时间</th>
               <th className="text-left p-3">操作</th>
@@ -145,7 +151,6 @@ export default async function AdminRfqsPage({
           </thead>
           <tbody>
             {items.map((r) => {
-              const st = STATUS_LABEL[r.status] || { label: r.status, cls: "bg-gray-100" };
               const itemCount = r.items.length;
               const quotedItems = r.quotes.reduce((s, q) => s + (q.quotedCount || 0), 0);
               const pct = itemCount > 0 ? Math.round((quotedItems / itemCount) * 100) : 0;
@@ -168,7 +173,8 @@ export default async function AdminRfqsPage({
                     </div>
                   </td>
                   <td className="p-3 text-xs">{TYPE_LABEL[r.purchaseType] || r.purchaseType}</td>
-                  <td className="p-3"><span className={`px-2 py-0.5 rounded text-xs ${st.cls}`}>{st.label}</span></td>
+                  <td className="p-3"><StatusBadge domain="rfqStatus" value={r.status} showRawValue /></td>
+                  <td className="p-3 text-xs font-bold">{r.businessAuthenticity}</td>
                   <td className="p-3 text-xs whitespace-nowrap">{r.createdAt.toLocaleString("zh-CN")}</td>
                   <td className="p-3 text-xs whitespace-nowrap">
                     {r.expiresAt ? new Date(r.expiresAt).toLocaleString("zh-CN") : "—"}
@@ -178,7 +184,7 @@ export default async function AdminRfqsPage({
               );
             })}
             {items.length === 0 && (
-              <tr><td colSpan={12} className="p-8 text-center text-muted">无数据</td></tr>
+              <tr><td colSpan={13} className="p-8 text-center text-muted">无数据</td></tr>
             )}
           </tbody>
         </table>

@@ -1,39 +1,50 @@
 import type { Prisma } from "@prisma/client";
+import {
+  G1_SUPPLIER_IDENTITY_WHERE,
+  G2_PART_NUMBER_WHERE,
+  G3_PUBLIC_PRODUCT_WHERE,
+  G3_PUBLIC_PRODUCT_WHERE_NESTED,
+  G3_TRUSTED_PRODUCT_CORE_WHERE,
+  G3_TRUSTED_PRODUCT_WHERE,
+  G4_PUBLIC_SUPPLIER_WHERE,
+} from "@/lib/public-qualification";
 
 /**
  * ============================================================
- * V3.1 Stage 3.5B-P0.3 — Canonical Public Product Visibility Rule
+ * V2.2 Phase 1 — Canonical public product visibility
  *
- * 公开 Product 必须同时满足：
- *   1. Product.status = PUBLISHED          （Admin 审核通过后的正式发布状态）
- *   2. Product.verificationStatus = VERIFIED （产品级审核通过）
- *   3. Product.partNumber.publishStatus = READY （关联件号已公开）
- *   4. Product.supplier.verifiedStatus = VERIFIED （供应商已认证）
- *   5. Supplier 不存在 DISABLED 用户 （供应商账号未被禁用）
+ * G1-plus (supplier): VERIFIED + approvedAt + approvedBy + businessLicense + no disabled user
+ * G2 (part number):   VERIFIED + READY for product trust; public PN pages
+ *                     additionally display UNVERIFIED + READY as “待核实”.
+ * G3 (product):       PUBLISHED + VERIFIED + G1-plus supplier + G2 part number
+ * G4 (supplier page): G1-plus + at least one G3 product
  *
- * ACTIVE 是旧 schema default / legacy 数据，不再作为 public canonical status。
- * 本 helper 是全项目唯一公开 Product 资格定义，避免规则散落。
+ * ACTIVE is legacy data and is never public. Missing dependencies fail closed.
+ * The single source of truth is @/lib/public-qualification.
  * ============================================================
  */
 
-/**
- * 嵌套查询场景使用（从 PartNumber / Equipment 向下 include products 时）。
- * 不含 partNumber.publishStatus 条件，因为父级上下文已保证 READY。
- */
-export const PUBLIC_PRODUCT_WHERE_NESTED = {
-  status: "PUBLISHED",
-  verificationStatus: "VERIFIED",
-  supplier: {
-    verifiedStatus: "VERIFIED",
-    users: { none: { status: "DISABLED" } },
-  },
-} satisfies Prisma.ProductWhereInput;
+/** Canonical public Supplier identity rule (G1-plus). */
+export const PUBLIC_SUPPLIER_IDENTITY_WHERE = G1_SUPPLIER_IDENTITY_WHERE;
 
 /**
- * 直接查询 Product 场景使用。
- * 含 partNumber.publishStatus = READY 条件。
+ * Nested query form used when including products from a PartNumber / Equipment.
+ * It still enforces strict G2 on the linked part number, even though the
+ * public PN display gate also permits UNVERIFIED + READY.
  */
-export const PUBLIC_PRODUCT_WHERE = {
-  ...PUBLIC_PRODUCT_WHERE_NESTED,
-  partNumber: { publishStatus: "READY" },
+export const TRUSTED_CAPABILITY_PRODUCT_WHERE_NESTED = {
+  ...G3_TRUSTED_PRODUCT_CORE_WHERE,
+  partNumber: G2_PART_NUMBER_WHERE,
 } satisfies Prisma.ProductWhereInput;
+
+/** Canonical trusted Supplier x PartNumber capability evidence (G1 + G2 + product VERIFIED). */
+export const TRUSTED_CAPABILITY_PRODUCT_WHERE = G3_TRUSTED_PRODUCT_WHERE;
+
+/** Public capability = trusted evidence + PUBLISHED. */
+export const PUBLIC_PRODUCT_WHERE_NESTED = G3_PUBLIC_PRODUCT_WHERE_NESTED;
+
+/** Direct public Product query: G3. */
+export const PUBLIC_PRODUCT_WHERE = G3_PUBLIC_PRODUCT_WHERE;
+
+/** Canonical public Supplier visibility rule (G4). */
+export const PUBLIC_SUPPLIER_WHERE = G4_PUBLIC_SUPPLIER_WHERE satisfies Prisma.SupplierWhereInput;

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import EquipmentImage from "@/components/EquipmentImage";
 
 interface EquipmentCardProps {
   slug: string;
@@ -28,12 +29,12 @@ export default function EquipmentCard({
       className="bg-white border border-line rounded-lg overflow-hidden hover:shadow-md transition-shadow block group"
     >
       <div className="h-[125px] bg-gradient-to-br from-[#35444c] to-[#17222a] flex items-end p-4 text-white font-bold relative overflow-hidden">
-        {imageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={imageUrl} alt={`${brandName} ${model}`} className="absolute inset-0 w-full h-full object-cover" />
-        ) : (
-          <span className="relative">{brandName} {model}</span>
-        )}
+        <EquipmentImage
+          src={imageUrl}
+          alt={`${brandName} ${model}`}
+          label={`${brandName} ${model}`}
+          className="absolute inset-0 w-full h-full object-cover"
+        />
       </div>
       <div className="p-4">
         <h3 className="text-base font-bold mb-1 group-hover:text-accent transition-colors">

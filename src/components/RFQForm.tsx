@@ -21,12 +21,12 @@ import {
 
 const initialState = { error: "" };
 
-function SubmitButton() {
+function SubmitButton({ label }: { label: string }) {
   const { pending } = useFormStatus();
   return (
     <Button type="submit" disabled={pending} className="bg-accent text-ink hover:bg-[#d49215]">
       {pending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-      {pending ? "发布中..." : "发布询价"}
+      {pending ? "提交中..." : label}
     </Button>
   );
 }
@@ -61,6 +61,7 @@ function ItemImageUploader({ value, onChange }: { value: string[]; onChange: (v:
       try {
         const fd = new FormData();
         fd.append("file", f);
+    fd.append("scope", "rfq-image");
         const r = await fetch("/api/upload", { method: "POST", body: fd, credentials: "include" });
         if (r.status === 401) {
           setErr("登录已失效，即将跳转登录…");
@@ -141,16 +142,27 @@ const emptyItem = (prefill: RFQPrefill = {}): RFQItemForm => ({
   images: [],
 });
 
+export type RFQFormTarget = {
+  supplierSlug: string;
+  supplierName: string;
+  productId: number | null;
+  partNumber: string | null;
+};
+
 export default function RFQForm({
   defaultPart,
   defaultBrand,
   defaultEquipment,
   defaultProductName,
+  defaultTitle,
+  target,
 }: {
   defaultPart?: string;
   defaultBrand?: string;
   defaultEquipment?: string;
   defaultProductName?: string;
+  defaultTitle?: string;
+  target?: RFQFormTarget | null;
 }) {
   const [state, formAction] = useFormState(createRFQ, initialState);
   const [items, setItems] = useState<RFQItemForm[]>([
@@ -235,12 +247,12 @@ export default function RFQForm({
       description: r.description,
       images: [],
     }));
-    const merged = [...items, ...newItems].slice(0, 50);
+    const merged = [...items, ...newItems].slice(0, 1000);
     setItems(merged);
     setExcel(null);
     if (excelInputRef.current) excelInputRef.current.value = "";
-    if (newItems.length + items.length > 50) {
-      setExcelErr("最多 50 条明细，已截断超出部分");
+    if (newItems.length + items.length > 1000) {
+      setExcelErr("最多 1000 条明细，已截断超出部分");
     } else {
       setExcelErr("");
     }
@@ -251,7 +263,7 @@ export default function RFQForm({
   }
 
   function addItem() {
-    if (items.length >= 50) return;
+    if (items.length >= 1000) return;
     setItems([...items, emptyItem()]);
   }
 
@@ -267,9 +279,37 @@ export default function RFQForm({
         <h3 className="text-sm font-bold text-muted mb-3 uppercase tracking-wide">询价单信息</h3>
         <div>
           <label className="block text-xs font-bold mb-1">采购标题 *</label>
-          <Input name="title" required placeholder="例如：Sandvik LS190 液压泵及配件采购" />
+          <Input name="title" required defaultValue={defaultTitle} placeholder="例如：Sandvik LS190 液压泵及配件采购" />
           <p className="text-xs text-muted mt-1">一条询价单可包含多个采购明细，供应商将逐项报价</p>
         </div>
+        {target ? (
+          <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3">
+            <label className="block text-xs font-bold mb-1">询价对象 *</label>
+            <p className="text-sm font-medium text-slate-800">定向给：{target.supplierName}</p>
+            {target.partNumber && (
+              <p className="mt-0.5 text-xs text-slate-500">
+                产品件号：<span className="font-mono">{target.partNumber}</span>
+              </p>
+            )}
+            <p className="mt-1 text-xs leading-5 text-muted">
+              仅该供应商可见并进入其待报价列表，不进入询价大厅，也不对全平台供应商广播。
+            </p>
+            <input type="hidden" name="visibility" value="MATCHED_SUPPLIERS" />
+            <input type="hidden" name="targetSupplier" value={target.supplierSlug} />
+            {target.productId && <input type="hidden" name="targetProduct" value={target.productId} />}
+            {target.partNumber && <input type="hidden" name="targetPartNumber" value={target.partNumber} />}
+          </div>
+        ) : (
+          <div className="mt-4">
+            <label className="block text-xs font-bold mb-1">可见范围 *</label>
+            <select name="visibility" defaultValue="PUBLIC" className="w-full border border-line rounded-md px-3 py-2 text-sm bg-white">
+              <option value="PUBLIC">公开询价 — 询价大厅及所有供应商可见</option>
+              <option value="MATCHED_SUPPLIERS">匹配供应商 — 仅系统匹配或受邀供应商可见</option>
+              <option value="PRIVATE">私密询价 — 仅本企业采购成员和管理员可见</option>
+            </select>
+            <p className="text-xs text-muted mt-1">私密询价不会出现在询价大厅、设备页或供应商待报价列表。</p>
+          </div>
+        )}
       </div>
 
       {/* 采购明细（多 Item） */}
@@ -532,7 +572,9 @@ export default function RFQForm({
         {excelErr && <p className="text-red-500 text-xs mb-3">{excelErr}</p>}
 
         <div className="space-y-4">
-          {items.map((it, i) => (
+          {items.map((it, i) => {
+            const fixedTargetItem = Boolean(target?.productId) && i === 0;
+            return (
             <div key={i} className="border border-line rounded-lg p-4 relative">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-bold bg-slate-100 rounded px-2 py-0.5">Item {i + 1}</span>
@@ -543,10 +585,16 @@ export default function RFQForm({
                   </button>
                 )}
               </div>
+              {fixedTargetItem && (
+                <p className="mb-3 rounded border border-blue-100 bg-blue-50 px-2.5 py-1.5 text-[11px] leading-5 text-blue-700">
+                  该明细的供应商、件号和产品名称由服务端按公开产品记录锁定，仅可修改数量、单位、设备型号和描述。
+                </p>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold mb-1">品牌</label>
-                  <Input value={it.brandName} placeholder="Sandvik / CAT / JOY"
+                  <Input value={it.brandName} placeholder="Sandvik / CAT / JOY" readOnly={fixedTargetItem}
+                    className={fixedTargetItem ? "bg-slate-50 text-slate-500" : undefined}
                     onChange={(e) => update(i, { brandName: e.target.value })} />
                 </div>
                 <div>
@@ -556,12 +604,14 @@ export default function RFQForm({
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1">配件名称 *</label>
-                  <Input value={it.productName} placeholder="例如：主液压泵"
+                  <Input value={it.productName} placeholder="例如：主液压泵" readOnly={fixedTargetItem}
+                    className={fixedTargetItem ? "bg-slate-50 text-slate-500" : undefined}
                     onChange={(e) => update(i, { productName: e.target.value })} />
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1">件号</label>
-                  <Input value={it.partNumber} placeholder="例如 100256099" className="font-mono"
+                  <Input value={it.partNumber} placeholder="例如 100256099" readOnly={fixedTargetItem}
+                    className={`font-mono ${fixedTargetItem ? "bg-slate-50 text-slate-500" : ""}`}
                     onChange={(e) => update(i, { partNumber: e.target.value })} />
                 </div>
                 <div>
@@ -598,7 +648,8 @@ export default function RFQForm({
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
         <button type="button" onClick={addItem}
           className="mt-3 w-full border-2 border-dashed border-[#dce2e6] rounded-lg py-3 text-sm text-muted hover:bg-slate-50 flex items-center justify-center gap-1">
@@ -663,7 +714,7 @@ export default function RFQForm({
 
       <div className="flex justify-end gap-3 pt-4 border-t border-line">
         <Button type="button" variant="outline" onClick={() => history.back()}>取消</Button>
-        <SubmitButton />
+        <SubmitButton label={target ? "发送给该供应商" : "发布询价"} />
       </div>
     </form>
   );
