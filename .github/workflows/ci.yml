@@ -19,63 +19,49 @@ concurrency:
 jobs:
   build:
     name: Build, migration and safety checks
-    runs-on: ubuntu-latest
+    runs-on: windows-2025
     timeout-minutes: 20
-
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: ci_user
-          POSTGRES_PASSWORD: ci_password
-          POSTGRES_DB: kuangpeiyun_ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U ci_user -d kuangpeiyun_ci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
     env:
-      DATABASE_URL: postgresql://ci_user:ci_password@127.0.0.1:5432/kuangpeiyun_ci
-      NEXT_PUBLIC_SITE_URL: http://localhost:3000
-      APP_URL: http://localhost:3000
-      AUTH_URL: http://localhost:3000
-      AUTH_SECRET: ci-only-secret-not-for-production
-      NEXT_PUBLIC_SITE_MODE: normal
-      STORAGE_DRIVER: local
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '24.19.0'
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        shell: cmd
+        run: npm.cmd install --global npm@11.17.0 && npm.cmd ci --ignore-scripts --no-audit --no-fund
 
       - name: Generate Prisma Client
-        run: npx prisma generate
+        run: node node_modules/prisma/build/index.js generate
 
       - name: Guard retired PartNumber field
-        run: ./scripts/ci/legacy-partnumber-guard.sh
+        shell: bash
+        run: bash scripts/ci/legacy-partnumber-guard.sh
 
-      - name: Migration gate - rebuild empty database
-        run: npx prisma migrate deploy
+      - name: Get pinned PostgreSQL binary distribution
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'pg16.zip'
+          Invoke-WebRequest 'https://get.enterprisedb.com/postgresql/postgresql-16.15-5-windows-x64-binaries.zip' -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne '43bb45f173a6f08cf1d29a97a6d8deb119e8e8093a24c00d2d1001a0ccaa8281') { throw 'Archive mismatch' }
 
-      - name: Verify migration state
-        run: npx prisma migrate status
+      - name: Isolation, rollback and replay refusal tests
+        run: python -BSuX utf8 ci/db-bootstrap/negative.py "$env:RUNNER_TEMP/pg16.zip"
 
-      - name: P0 RFQ access regression
-        run: npx tsx scripts/test-p0-rfq-public-access.ts
-
-      - name: Existing supplier RFQ access regression
-        run: npm run test:p2-1d
-
-      - name: Production build
-        run: npm run build
+      - name: Migration gate, verify migration state, both RFQ regressions, production build and smoke
+        run: python -BSuX utf8 ci/db-bootstrap/run.py "$env:RUNNER_TEMP/pg16.zip"
