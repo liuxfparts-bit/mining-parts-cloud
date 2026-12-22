@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import Pagination from "@/components/Pagination";
+import StatusBadge from "@/components/StatusBadge";
 
 export default async function BuyerProducts({ searchParams }: { searchParams: { page?: string; pageSize?: string } }) {
   const s = await auth();
@@ -26,18 +27,19 @@ export default async function BuyerProducts({ searchParams }: { searchParams: { 
   return (
     <div className="p-6">
       <h1 className="text-xl font-bold mb-4">市场产品</h1>
-      <p className="text-sm text-gray-500 mb-4">管理端浏览：平台已上架的全部产品。</p>
+      <p className="text-sm text-gray-500 mb-4">管理端浏览：已发布产品与历史启用状态产品。历史启用状态（ACTIVE）不是“已发布”，不代表已通过当前公开审核。</p>
       <div className="bg-white border rounded-lg overflow-hidden">
         <table className="w-full text-sm">
-          <thead className="bg-gray-50 border-b"><tr><th className="p-3 text-left">产品</th><th className="p-3 text-left">件号</th><th className="p-3 text-left">供应商</th><th className="p-3 text-left">价格</th><th className="p-3 text-left">操作</th></tr></thead>
+          <thead className="bg-gray-50 border-b"><tr><th className="p-3 text-left">产品</th><th className="p-3 text-left">件号</th><th className="p-3 text-left">供应商</th><th className="p-3 text-left">价格</th><th className="p-3 text-left">发布状态</th><th className="p-3 text-left">操作</th></tr></thead>
           <tbody>
-            {products.length === 0 ? <tr><td colSpan={5} className="p-6 text-center text-gray-500">暂无产品</td></tr> :
+            {products.length === 0 ? <tr><td colSpan={6} className="p-6 text-center text-gray-500">暂无产品</td></tr> :
               products.map((p) => (
                 <tr key={p.id} className="border-b">
                   <td className="p-3">{p.name}</td>
                   <td className="p-3 font-mono">{p.partNumber?.number}</td>
                   <td className="p-3">{p.supplier?.name}</td>
                   <td className="p-3">{p.price ? `${p.currency} ${p.price}` : "-"}</td>
+                  <td className="p-3"><StatusBadge domain="productStatus" value={p.status} showRawValue /></td>
                   <td className="p-3"><Link href={`/part-number/${p.partNumber?.number}`} className="text-blue-600 text-xs">查看</Link></td>
                 </tr>
               ))}

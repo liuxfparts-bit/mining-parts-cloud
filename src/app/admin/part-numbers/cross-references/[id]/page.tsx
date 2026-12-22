@@ -4,48 +4,29 @@ import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import CrossReferenceReviewActions from "@/components/admin/CrossReferenceReviewActions";
+import StatusBadge from "@/components/StatusBadge";
 
 const RELATION_TYPE_META: Record<string, { label: string; badgeClass: string; tooltip: string }> = {
   SAME_PART: {
-    label: "SAME_PART",
+    label: "相同件 SAME_PART",
     badgeClass: "bg-purple-100 text-purple-700",
     tooltip: "完全相同件（同一物理件，不同命名/编号体系）",
   },
   CROSS_REFERENCE: {
-    label: "CROSS_REFERENCE",
+    label: "交叉引用 CROSS_REFERENCE",
     badgeClass: "bg-blue-100 text-blue-700",
     tooltip: "交叉引用（可互换/替代，非完全相同）",
   },
   POSSIBLE_MATCH: {
-    label: "POSSIBLE_MATCH",
+    label: "候选匹配 POSSIBLE_MATCH",
     badgeClass: "bg-amber-100 text-amber-700",
     tooltip: "候选匹配：技术等价性尚未确认，不代表可互换/替代",
   },
   SUPERSEDES: {
-    label: "SUPERSEDES",
+    label: "替代关系 SUPERSEDES",
     badgeClass: "bg-gray-100 text-gray-700",
     tooltip: "有向关系：source 替代 target（新件替代旧件）",
   },
-};
-
-const VERIFICATION_STATUS_META: Record<string, { label: string; badgeClass: string }> = {
-  CANDIDATE: { label: "待核实", badgeClass: "bg-amber-100 text-amber-700" },
-  VERIFIED: { label: "已验证", badgeClass: "bg-green-100 text-green-700" },
-  REJECTED: { label: "已驳回", badgeClass: "bg-red-100 text-red-700" },
-};
-
-const PN_STATUS_META: Record<string, string> = {
-  READY: "bg-green-100 text-green-700",
-  HOLD: "bg-amber-100 text-amber-700",
-  HIDDEN: "bg-gray-100 text-gray-600",
-};
-
-const PN_VERIFICATION_META: Record<string, string> = {
-  VERIFIED: "bg-green-100 text-green-700",
-  UNVERIFIED: "bg-gray-100 text-gray-600",
-  CANDIDATE: "bg-amber-100 text-amber-700",
-  CONFLICT: "bg-red-100 text-red-700",
-  REJECTED: "bg-red-100 text-red-700",
 };
 
 function PartNumberCard({ label, pn }: { label: string; pn: any }) {
@@ -55,13 +36,15 @@ function PartNumberCard({ label, pn }: { label: string; pn: any }) {
       <div className="font-mono text-lg font-bold">{pn.number}</div>
       <div className="text-sm text-gray-600 mb-3">{pn.name || "-"}</div>
       <div className="flex flex-wrap gap-2 mb-3">
-        <span className={`text-xs px-2 py-1 rounded ${PN_VERIFICATION_META[pn.verificationStatus] || "bg-gray-100"}`}>
-          {pn.verificationStatus}
+        <span className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded bg-gray-50 text-gray-600">
+          核验状态 <StatusBadge domain="partNumberVerification" value={pn.verificationStatus} showRawValue />
         </span>
-        <span className={`text-xs px-2 py-1 rounded ${PN_STATUS_META[pn.publishStatus] || "bg-gray-100"}`}>
-          {pn.publishStatus}
+        <span className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded bg-gray-50 text-gray-600">
+          公开状态 <StatusBadge domain="partNumberPublish" value={pn.publishStatus} showRawValue />
         </span>
-        <span className="text-xs px-2 py-1 rounded bg-gray-50 text-gray-600">confidence: {pn.confidence}</span>
+        <span className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded bg-gray-50 text-gray-600">
+          证据可信度 <StatusBadge domain="partNumberConfidence" value={pn.confidence} showRawValue />
+        </span>
       </div>
       <div className="text-xs text-gray-500">
         <span className="font-medium">适用设备（PartNumberEquipment）：</span>
@@ -115,10 +98,6 @@ export default async function CrossReferenceDetail({ params }: { params: { id: s
     badgeClass: "bg-gray-100 text-gray-700",
     tooltip: "",
   };
-  const vsMeta = VERIFICATION_STATUS_META[cr.verificationStatus] || {
-    label: cr.verificationStatus,
-    badgeClass: "bg-gray-100 text-gray-700",
-  };
 
   const fmt = (d: Date | null) => (d ? new Date(d).toLocaleString("zh-CN", { hour12: false }) : "-");
 
@@ -153,12 +132,12 @@ export default async function CrossReferenceDetail({ params }: { params: { id: s
             {rtMeta.tooltip && <div className="text-xs text-gray-400 mt-1">{rtMeta.tooltip}</div>}
           </div>
           <div>
-            <div className="text-xs text-gray-500 mb-1">验证状态 Verification Status</div>
-            <span className={`text-xs px-2 py-1 rounded ${vsMeta.badgeClass}`}>{vsMeta.label}</span>
+            <div className="text-xs text-gray-500 mb-1">核验状态</div>
+            <StatusBadge domain="crossReferenceVerification" value={cr.verificationStatus} showRawValue />
           </div>
           <div>
-            <div className="text-xs text-gray-500 mb-1">置信度 Confidence</div>
-            <span className="text-sm font-medium">{cr.confidence}</span>
+            <div className="text-xs text-gray-500 mb-1">证据可信度</div>
+            <StatusBadge domain="partNumberConfidence" value={cr.confidence} showRawValue />
           </div>
           <div>
             <div className="text-xs text-gray-500 mb-1">验证人 Verified By</div>

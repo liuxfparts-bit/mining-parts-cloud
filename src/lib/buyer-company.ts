@@ -8,13 +8,6 @@ export const BUYER_VERIFY_STATUS = {
   REJECTED: "REJECTED",
 } as const;
 
-export const BUYER_VERIFY_STATUS_CN: Record<string, string> = {
-  UNSUBMITTED: "未提交",
-  PENDING: "待审核",
-  VERIFIED: "已认证",
-  REJECTED: "已驳回",
-};
-
 export const BUYER_LEVEL = {
   NORMAL: "NORMAL",
   BRONZE: "BRONZE",

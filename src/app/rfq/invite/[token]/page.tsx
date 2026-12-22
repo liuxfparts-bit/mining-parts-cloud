@@ -2,8 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getInvitationByToken, INV_STATUS_CN, invitationCanQuote } from "@/lib/rfq-invitation";
-import { canSupplierAccessRfq } from "@/lib/rfq-supplier-access";
+import { getInvitationByToken, invitationCanQuote } from "@/lib/rfq-invitation";
+import { statusLabel } from "@/lib/status-labels";
+import { canSupplierOperateRfq } from "@/lib/rfq-operating";
 import { claimInvitationAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -25,10 +26,15 @@ export default async function InviteLinkPage({ params }: { params: { token: stri
   if (!inv) notFound();
 
   const rfq = inv.rfq;
+  // PRIVATE means buyer-company/admin only; possession of an invitation token
+  // must not disclose RFQ content or create supplier access.
+  if (rfq.visibility === "PRIVATE") notFound();
+
   const buyerUser = rfq.userID
     ? await prisma.user.findUnique({
         where: { id: rfq.userID },
-        select: { name: true, company: true, phone: true },
+        // D05：邀请链接可能被转发，只披露采购企业名称，不披露联系人/电话。
+        select: { company: true },
       })
     : null;
 
@@ -48,7 +54,8 @@ export default async function InviteLinkPage({ params }: { params: { token: stri
   const statusText = rfq.status === "CLOSED" || rfq.status === "EXPIRED" ? "该询价已结束"
     : !canQuote ? "该邀请已失效"
     : !["PUBLIC", "MATCHED_SUPPLIERS"].includes(rfq.visibility) ? "该询价不向供应商开放" : "";
-  const hasAccess = isInvitedSupplier && canSupplierAccessRfq(rfq, sessionUser?.supplierId);
+  // C-F02：定向邀请属经营入口，仅正式经营记录可进入报价。
+  const hasAccess = isInvitedSupplier && canSupplierOperateRfq(rfq, sessionUser?.supplierId);
 
   return (
     <div className="container py-[42px]">
@@ -67,8 +74,7 @@ export default async function InviteLinkPage({ params }: { params: { token: stri
           <h1 className="text-2xl font-bold mt-3">{rfq.title}</h1>
           <p className="text-sm text-gray-500 mt-2">
             采购方：
-            {buyerUser?.company || buyerUser?.name || rfq.contactName || "矿配云采购商"}
-            {rfq.contactPhone ? ` · ${rfq.contactPhone}` : ""}
+            {buyerUser?.company || "矿配云采购商"}
           </p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4 text-sm">
             <div><span className="text-gray-400 block text-xs">采购项目</span>{rfq.items.length > 0 ? `${rfq.items.length} 项` : (rfq.partNumberStr ? "1 项" : "-")}</div>
@@ -127,7 +133,7 @@ export default async function InviteLinkPage({ params }: { params: { token: stri
           {statusText ? (
             <>
               <p className="text-lg font-bold text-gray-600">{statusText}</p>
-              <p className="text-sm text-gray-400 mt-1">当前邀请状态：{INV_STATUS_CN[inv.status] || inv.status}</p>
+              <p className="text-sm text-gray-400 mt-1">当前邀请状态：{statusLabel("invitationStatus", inv.status)}</p>
             </>
           ) : sessionUser?.role === "SUPPLIER" && inv.supplierId !== null && !isInvitedSupplier ? (
             <p className="text-sm text-gray-500">该邀请已关联其他供应商，当前账号无法认领或通过此邀请报价。请使用被邀请的账号登录。</p>

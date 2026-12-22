@@ -3,8 +3,9 @@ export const dynamic = "force-dynamic";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { markNotificationsRead } from "./actions";
+import { NotificationOpenLink, NotificationReadAllButton, NotificationReadButton } from "@/components/NotificationActions";
 import { Bell } from "lucide-react";
+import StatusBadge from "@/components/StatusBadge";
 
 export default async function BuyerNotificationsPage({
   searchParams,
@@ -40,12 +41,10 @@ export default async function BuyerNotificationsPage({
           <h1 className="text-xl font-bold text-slate-800">消息通知</h1>
           <p className="text-sm text-slate-500 mt-0.5">共 {total} 条通知</p>
         </div>
-        {hasUnread && (
-          <form action={markNotificationsRead}>
-            <button className="text-xs bg-blue-600 text-white rounded-lg px-3 py-1.5 hover:bg-blue-700">
-              全部标记为已读
-            </button>
-          </form>
+        {hasUnread ? (
+          <NotificationReadAllButton className="text-xs bg-blue-600 text-white rounded-lg px-3 py-1.5 hover:bg-blue-700" />
+        ) : (
+          <span className="text-xs text-slate-400" data-testid="notifications-all-read">全部已读</span>
         )}
       </div>
 
@@ -64,13 +63,21 @@ export default async function BuyerNotificationsPage({
               <div className="min-w-0">
                 <div className="text-sm font-medium text-slate-800">{n.title}</div>
                 {n.content && <div className="text-xs text-slate-500 mt-0.5">{n.content}</div>}
-                <div className="text-[11px] text-slate-300 mt-1">
-                  {new Date(n.createdAt).toLocaleString("zh-CN")} · {n.type}
+                <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1 flex-wrap">
+                  <span>{new Date(n.createdAt).toLocaleString("zh-CN")}</span>
+                  <span>·</span>
+                  <StatusBadge domain="notificationType" value={n.type} />
                 </div>
-                {n.link && (
-                  <a href={n.link} className="text-xs text-blue-600 hover:underline mt-1 inline-block">
+                {n.link ? (
+                  <NotificationOpenLink
+                    id={n.id}
+                    link={n.link}
+                    className="text-xs text-blue-600 hover:underline mt-1 inline-block"
+                  >
                     查看详情 →
-                  </a>
+                  </NotificationOpenLink>
+                ) : (
+                  !n.readAt && <NotificationReadButton id={n.id} hasLink={false} />
                 )}
               </div>
             </div>

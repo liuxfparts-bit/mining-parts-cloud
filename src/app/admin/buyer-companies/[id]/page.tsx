@@ -5,9 +5,16 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { redirect, notFound } from "next/navigation";
 import { approveBuyerCompany, rejectBuyerCompany } from "../actions";
-import { BUYER_VERIFY_STATUS_CN, BUYER_LEVEL_CN, BUYER_LEVEL_BADGE } from "@/lib/buyer-company";
+import { BUYER_LEVEL_CN, BUYER_LEVEL_BADGE } from "@/lib/buyer-company";
+import { statusLabel } from "@/lib/status-labels";
 
-export default async function AdminBuyerCompanyDetail({ params }: { params: { id: string } }) {
+export default async function AdminBuyerCompanyDetail({
+  params,
+  searchParams,
+}: {
+  params: { id: string };
+  searchParams: { error?: string };
+}) {
   const s = await auth();
   if (!s || (s.user as any)?.role !== "ADMIN") redirect("/admin");
 
@@ -30,9 +37,15 @@ export default async function AdminBuyerCompanyDetail({ params }: { params: { id
   const quoteCount = await prisma.quote.count({ where: { rfq: { companyID: company.id } } });
 
   const isVerified = company.verifiedStatus === "VERIFIED";
+  const errorMsg = searchParams.error ? decodeURIComponent(searchParams.error) : null;
 
   return (
     <div className="p-6 max-w-4xl space-y-5">
+      {errorMsg && (
+        <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 text-sm">
+          {errorMsg}
+        </div>
+      )}
       <div className="flex items-center justify-between">
         <div>
           <Link href="/admin/buyer-companies" className="text-sm text-slate-500 hover:text-slate-700">
@@ -50,7 +63,7 @@ export default async function AdminBuyerCompanyDetail({ params }: { params: { id
                     : "bg-slate-100 text-slate-500"
             }`}
           >
-            {BUYER_VERIFY_STATUS_CN[company.verifiedStatus]}
+            {statusLabel("buyerVerification", company.verifiedStatus)}
           </span>
         </div>
         <span

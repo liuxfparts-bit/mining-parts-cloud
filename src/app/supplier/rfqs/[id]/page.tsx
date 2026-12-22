@@ -2,21 +2,16 @@ export const dynamic = "force-dynamic";
 
 import { Suspense } from "react";
 import { auth } from "@/lib/auth";
-import { canSupplierAccessRfq } from "@/lib/rfq-supplier-access";
+import { canSupplierOperateRfq } from "@/lib/rfq-operating";
 import { prisma } from "@/lib/prisma";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import QuoteForm, { type QuoteItemT, type ExistingQuoteT } from "@/components/QuoteForm";
 import RfqImages from "@/components/RfqImages";
 import { FileText } from "lucide-react";
-
-const STATUS_CN: Record<string, { label: string; cls: string }> = {
-  COLLECTING: { label: "征集中", cls: "bg-blue-50 text-blue-700" },
-  QUOTED: { label: "已报价", cls: "bg-green-50 text-green-700" },
-  SELECTED: { label: "已选定", cls: "bg-green-50 text-green-700" },
-  CLOSED: { label: "已关闭", cls: "bg-gray-100 text-gray-600" },
-  EXPIRED: { label: "已过期", cls: "bg-red-50 text-red-600" },
-};
+import StatusBadge from "@/components/StatusBadge";
+import { statusLabel } from "@/lib/status-labels";
+import { safeUploadList, supplierVisibleBuyerContact } from "@/lib/rfq-dto";
 
 /** 解析 RFQ/RFQItem 的 images JSON（容错：无效返回空数组） */
 function parseImageList(v: string | null): string[] {
@@ -51,20 +46,71 @@ export default async function SupplierQuotePage({
 
   const rfq = await prisma.rFQ.findUnique({
     where: { id },
-    include: {
-      partNumber: true,
-      items: { include: { partNumber: true }, orderBy: { seq: "asc" } },
-      quotes: { where: { supplierId }, include: { items: true } },
+    select: {
+      id: true,
+      rfqNo: true,
+      title: true,
+      status: true,
+      createdAt: true,
+      expiresAt: true,
+      deliveryDate: true,
+      deliveryLocation: true,
+      incoterm: true,
+      contactName: true,
+      contactPhone: true,
+      images: true,
+      attachments: true,
+      visibility: true,
+      matchedSuppliers: true,
+      businessAuthenticity: true,
+      userID: true,
+      companyID: true,
+      items: {
+        select: {
+          id: true,
+          seq: true,
+          brandName: true,
+          equipmentModel: true,
+          productName: true,
+          partNumberStr: true,
+          quantity: true,
+          unit: true,
+          description: true,
+          images: true,
+          partNumber: { select: { number: true, slug: true } },
+        },
+        orderBy: { seq: "asc" },
+      },
+      quotes: {
+        where: { supplierId },
+        select: {
+          id: true,
+          quotedCount: true,
+          validUntil: true,
+          attachments: true,
+          items: {
+            select: {
+              rfqItemId: true,
+              unitPrice: true,
+              currency: true,
+              leadTime: true,
+              quality: true,
+              quantity: true,
+              remarks: true,
+            },
+          },
+        },
+      },
     },
   });
   if (!rfq) notFound();
 
-  if (!canSupplierAccessRfq(rfq, supplierId)) notFound();
+  // C-F02：详情属经营入口，先要求 REAL，再用冻结的可见性判定。
+  if (!canSupplierOperateRfq(rfq, supplierId)) notFound();
 
-  const closed = rfq.status === "CLOSED" || rfq.status === "EXPIRED";
+  const closed = !["COLLECTING", "QUOTED"].includes(rfq.status);
   const existing = (rfq.quotes[0] || null) as ExistingQuoteT;
   const items = rfq.items as QuoteItemT[];
-  const st = STATUS_CN[rfq.status] || { label: rfq.status, cls: "bg-gray-100 text-gray-600" };
 
   // 邀请 token 校验（属于本 RFQ 且绑定本供应商或待绑定）
   let invitationToken: string | undefined;
@@ -78,11 +124,16 @@ export default async function SupplierQuotePage({
     }
   }
 
-  const rfqImages = parseImageList(rfq.images);
+  const rfqImages = safeUploadList(parseImageList(rfq.images), ["rfq-image", "admin-image"]);
   const itemImages = rfq.items
-    .map((it) => ({ seq: it.seq, urls: parseImageList(it.images ?? null) }))
+    .map((it) => ({
+      seq: it.seq,
+      urls: safeUploadList(parseImageList(it.images ?? null), ["rfq-image", "admin-image"]),
+    }))
     .filter((x) => x.urls.length > 0);
-  const attachments = parseImageList(rfq.attachments);
+  const attachments = safeUploadList(parseImageList(rfq.attachments), ["rfq-image", "admin-image"]);
+  // D05：供应商默认不获取采购方联系人，走平台既有询价/报价通道。
+  const buyerContact = supplierVisibleBuyerContact(rfq);
 
   return (
     <div className="space-y-4">
@@ -92,11 +143,12 @@ export default async function SupplierQuotePage({
           <Link href="/supplier/rfqs" className="text-sm text-slate-500 hover:text-blue-600">← 返回待处理询价</Link>
           <h1 className="text-xl font-bold mt-1 flex items-center gap-2 flex-wrap">
             提交报价
-            <span className={`inline-block text-xs px-2 py-0.5 rounded ${st.cls}`}>{st.label}</span>
+            <StatusBadge domain="rfqStatus" value={rfq.status} showRawValue className="px-2 py-0.5" />
           </h1>
           <p className="text-xs font-mono text-slate-400 mt-0.5">
             {rfq.rfqNo || `#${rfq.id}`} · {rfq.title}
           </p>
+          <Link href={`/supplier/quotes/bulk?rfqId=${rfq.id}`} className="text-sm text-blue-600 underline">报价 Excel 批量导入（含有效期）</Link>
         </div>
       </div>
 
@@ -106,8 +158,8 @@ export default async function SupplierQuotePage({
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
           <div>
             <span className="text-xs text-slate-400 block">采购商</span>
-            <span className="text-slate-700">{rfq.contactName || "—"}</span>
-            {rfq.contactPhone && <span className="text-xs text-slate-400 block mt-0.5">{rfq.contactPhone}</span>}
+            <span className="text-slate-700">{buyerContact.name || "平台内采购方"}</span>
+            {buyerContact.phone && <span className="text-xs text-slate-400 block mt-0.5">{buyerContact.phone}</span>}
           </div>
           <div>
             <span className="text-xs text-slate-400 block">发布时间</span>
@@ -188,7 +240,7 @@ export default async function SupplierQuotePage({
       {/* ===== 报价表单（含完整采购明细，逐项填写报价） ===== */}
       {closed ? (
         <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm p-8 text-center text-sm text-slate-400">
-          该询价已关闭（{rfq.status}），无法继续报价。
+          该询价已关闭（{statusLabel("rfqStatus", rfq.status)}），无法继续报价。
         </div>
       ) : (
         <Suspense fallback={<div className="p-8 text-center text-sm text-slate-400">加载报价表单…</div>}>

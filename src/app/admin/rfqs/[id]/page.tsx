@@ -3,15 +3,10 @@ export const dynamic = "force-dynamic";
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import { updateRfqStatus } from "../../actions";
+import { setInvitationBusinessAuthenticity, setRfqBusinessAuthenticity } from "../actions";
 import { canAdminTransitionRfq } from "@/lib/rfq-lifecycle";
-
-const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
-  COLLECTING: { label: "征集中", cls: "bg-green-100 text-green-700" },
-  CLOSED: { label: "已关闭", cls: "bg-gray-100 text-gray-600" },
-  REJECTED: { label: "已驳回", cls: "bg-red-100 text-red-700" },
-  QUOTED: { label: "已报价", cls: "bg-blue-100 text-blue-700" },
-  SELECTED: { label: "已选定", cls: "bg-blue-100 text-blue-700" },
-};
+import StatusBadge from "@/components/StatusBadge";
+import { statusLabel } from "@/lib/status-labels";
 
 function parseJsonList(raw: string | null): string[] {
   if (!raw) return [];
@@ -40,13 +35,13 @@ export default async function RfqDetail({ params }: { params: { id: string } }) 
       equipment: true,
       items: { include: { partNumber: { include: { brand: true } } }, orderBy: { seq: "asc" } },
       quotes: { include: { supplier: true, items: true } },
+      invitations: { include: { supplier: true }, orderBy: { id: "asc" } },
     },
   });
   if (!rfq) notFound();
 
   const imgs = parseJsonList(rfq.images);
   const atts = parseJsonList(rfq.attachments);
-  const st = STATUS_LABEL[rfq.status] || { label: rfq.status, cls: "bg-gray-100" };
 
   // 分项比价排名：同 RFQItem + 同币种升序
   type RankCell = { price: number; currency: string; rank: number | null };
@@ -84,7 +79,7 @@ export default async function RfqDetail({ params }: { params: { id: string } }) 
             <h1 className="text-xl font-bold">{rfq.title}</h1>
             <p className="text-xs font-mono text-gray-500 mt-1">{rfq.rfqNo || `#${rfq.id}`} · 创建于 {rfq.createdAt.toLocaleString("zh-CN")}</p>
           </div>
-          <span className={`px-3 py-1 rounded text-sm ${st.cls}`}>{st.label}</span>
+          <StatusBadge domain="rfqStatus" value={rfq.status} showRawValue className="px-3 py-1 text-sm" />
         </div>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
           <div><span className="text-gray-500">采购方：</span>{rfq.contactName} {rfq.contactPhone ? `（${rfq.contactPhone}）` : ""}</div>
@@ -126,6 +121,29 @@ export default async function RfqDetail({ params }: { params: { id: string } }) 
             </div>
           </div>
         )}
+      </div>
+
+      {/* Trust Kernel: business fact authenticity */}
+      <div className="bg-white rounded-lg border p-6 mt-4">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <h2 className="font-bold">业务真实性</h2>
+            <p className="text-xs text-gray-500 mt-1">REAL 进入经营指标；TEST 永不进入真实经营指标；UNKNOWN 为历史待归类。</p>
+          </div>
+          <span className={`px-3 py-1 rounded text-sm font-bold ${rfq.businessAuthenticity === "REAL" ? "bg-green-100 text-green-700" : rfq.businessAuthenticity === "TEST" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>
+            {rfq.businessAuthenticity}
+          </span>
+        </div>
+        <div className="flex gap-2 mt-3 flex-wrap">
+          {(["REAL", "TEST", "UNKNOWN"] as const).map((value) => (
+            <form key={value} action={async () => { "use server"; await setRfqBusinessAuthenticity(rfq.id, value); }}>
+              <button disabled={rfq.businessAuthenticity === value} className="px-3 py-1 border rounded text-sm disabled:opacity-40">
+                标记为 {value}
+              </button>
+            </form>
+          ))}
+        </div>
+        <p className="text-xs text-gray-400 mt-2">RFQ、Quote、Invitation 分别记录自身业务真实性；修改 RFQ 不会覆盖已有报价或邀请。所有人工归类均写入安全审计日志。</p>
       </div>
 
       {/* 采购明细 */}
@@ -311,6 +329,33 @@ export default async function RfqDetail({ params }: { params: { id: string } }) 
         )}
       </div>
 
+      {/* 邀请业务真实性 */}
+      {rfq.invitations.length > 0 && (
+        <div className="bg-white rounded-lg border p-6 mt-4">
+          <h2 className="font-bold mb-1">供应商邀请真实性（{rfq.invitations.length}）</h2>
+          <p className="text-xs text-gray-500 mb-3">邀请是独立业务事件。真实 RFQ 中的测试邀请应标记 TEST。</p>
+          <div className="space-y-2">
+            {rfq.invitations.map((inv) => (
+              <div key={inv.id} className="border rounded p-3 flex items-center justify-between gap-3 flex-wrap">
+                <div className="text-sm">
+                  <span className="font-mono text-xs">#{inv.id}</span> · {inv.supplier?.name || inv.externalCompanyName || "外部供应商"} · <StatusBadge domain="invitationStatus" value={inv.status} />
+                </div>
+                <div className="flex items-center gap-1 flex-wrap">
+                  <span className={`text-xs font-bold mr-1 ${inv.businessAuthenticity === "REAL" ? "text-green-700" : inv.businessAuthenticity === "TEST" ? "text-red-700" : "text-amber-700"}`}>
+                    {inv.businessAuthenticity}
+                  </span>
+                  {(["REAL", "TEST", "UNKNOWN"] as const).filter((v) => v !== inv.businessAuthenticity).map((v) => (
+                    <form key={v} action={async () => { "use server"; await setInvitationBusinessAuthenticity(inv.id, v); }}>
+                      <button className="text-[10px] px-1.5 py-0.5 border rounded">{v}</button>
+                    </form>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* 修改状态 */}
       <div className="bg-white rounded-lg border p-6 mt-4">
         <h2 className="font-bold mb-3">修改状态</h2>
@@ -318,7 +363,7 @@ export default async function RfqDetail({ params }: { params: { id: string } }) 
           {["COLLECTING", "QUOTED", "SELECTED", "CLOSED", "REJECTED"].filter((s2) => canAdminTransitionRfq(rfq.status, s2)).map((s2) => (
             <form key={s2} action={async () => { "use server"; await updateRfqStatus(rfq.id, s2); }}>
               <button className={`px-3 py-1 rounded text-sm ${rfq.status === s2 ? "bg-blue-600 text-white" : "bg-gray-100"}`}>
-                {STATUS_LABEL[s2]?.label || s2}
+                {statusLabel("rfqStatus", s2)}
               </button>
             </form>
           ))}

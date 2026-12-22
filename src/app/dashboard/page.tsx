@@ -15,22 +15,14 @@ import {
   Building2,
   Clock,
 } from "lucide-react";
+import StatusBadge from "@/components/StatusBadge";
+import { statusLabel } from "@/lib/status-labels";
 import {
   getBuyerCompanyForUser,
   getCompanyUserIds,
-  BUYER_VERIFY_STATUS_CN,
   BUYER_LEVEL_CN,
   BUYER_LEVEL_BADGE,
 } from "@/lib/buyer-company";
-
-const statusMap: Record<string, { label: string; cls: string }> = {
-  COLLECTING: { label: "征集中", cls: "bg-blue-50 text-blue-700" },
-  QUOTED: { label: "已报价", cls: "bg-green-50 text-green-700" },
-  SELECTED: { label: "已选定", cls: "bg-green-50 text-green-700" },
-  CLOSED: { label: "已关闭", cls: "bg-gray-100 text-gray-600" },
-  EXPIRED: { label: "已过期", cls: "bg-red-50 text-red-600" },
-  REJECTED: { label: "已驳回", cls: "bg-red-50 text-red-600" },
-};
 
 export default async function BuyerDashboard() {
   const s = await auth();
@@ -107,7 +99,7 @@ export default async function BuyerDashboard() {
     },
     {
       label: "企业认证",
-      value: BUYER_VERIFY_STATUS_CN[verifyStatus] || verifyStatus,
+      value: statusLabel("buyerVerification", verifyStatus),
       sub: isVerified ? "已通过" : "未通过认证",
       href: "/dashboard/company",
       icon: ShieldCheck,
@@ -143,8 +135,8 @@ export default async function BuyerDashboard() {
               href={c.href}
               className="bg-white rounded-xl border border-slate-200/80 shadow-sm p-4 hover:shadow-md hover:border-slate-300 transition-shadow"
             >
-              <div className="flex items-start justify-between">
-                <div>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
                   <div className="text-xs text-slate-500">{c.label}</div>
                   <div className="text-xl lg:text-2xl font-bold text-slate-800 mt-1 truncate">{c.value}</div>
                   <div className="text-[11px] text-slate-400 mt-1 truncate">{c.sub}</div>
@@ -161,15 +153,15 @@ export default async function BuyerDashboard() {
       {/* 快捷入口 */}
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
         <Link
-          href="/rfq/create"
+          href={isVerified ? "/rfq/create" : "/dashboard/company"}
           className="group bg-white rounded-xl border border-slate-200/80 shadow-sm p-4 flex items-center gap-3 hover:border-blue-300 hover:shadow-md transition-all"
         >
           <span className="w-10 h-10 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
             <FilePlus2 className="w-5 h-5" />
           </span>
           <div>
-            <div className="font-semibold text-sm text-slate-800 group-hover:text-blue-700">发布新询价</div>
-            <div className="text-xs text-slate-400">多件号 / Excel 批量导入</div>
+            <div className="font-semibold text-sm text-slate-800 group-hover:text-blue-700">{isVerified ? "发布新询价" : "前往企业认证"}</div>
+            <div className="text-xs text-slate-400">{isVerified ? "多件号 / Excel 批量导入" : "认证通过后可发布询价"}</div>
           </div>
           <ArrowRight className="w-4 h-4 ml-auto text-slate-300 group-hover:text-blue-500" />
         </Link>
@@ -217,8 +209,8 @@ export default async function BuyerDashboard() {
             <div className="p-8 text-center text-sm text-slate-400">
               暂无询价记录
               <div className="mt-2">
-                <Link href="/rfq/create" className="text-blue-600 font-medium">
-                  发布第一条询价 →
+                <Link href={isVerified ? "/rfq/create" : "/dashboard/company"} className="text-blue-600 font-medium">
+                  {isVerified ? "发布第一条询价 →" : "前往企业认证 →"}
                 </Link>
               </div>
             </div>
@@ -237,7 +229,6 @@ export default async function BuyerDashboard() {
                 </thead>
                 <tbody>
                   {recentRfqs.map((r) => {
-                    const st = statusMap[r.status] || { label: r.status, cls: "bg-gray-100 text-gray-600" };
                     return (
                       <tr key={r.id} className="border-t border-slate-100 hover:bg-slate-50/60">
                         <td className="px-4 py-2.5 font-mono text-xs text-slate-400 whitespace-nowrap">
@@ -247,7 +238,7 @@ export default async function BuyerDashboard() {
                         <td className="px-4 py-2.5 text-center text-slate-500">{r._count.items} 项</td>
                         <td className="px-4 py-2.5 text-center text-slate-500">{r._count.quotes} 家</td>
                         <td className="px-4 py-2.5">
-                          <span className={`inline-block text-[11px] px-2 py-0.5 rounded ${st.cls}`}>{st.label}</span>
+                          <StatusBadge domain="rfqStatus" value={r.status} showRawValue />
                         </td>
                         <td className="px-4 py-2.5 text-slate-400 text-xs whitespace-nowrap">
                           {new Date(r.createdAt).toLocaleDateString("zh-CN")}
@@ -272,7 +263,7 @@ export default async function BuyerDashboard() {
               <div className="min-w-0">
                 <div className="font-semibold text-sm text-slate-800 truncate">{company?.companyName || "未认证"}</div>
                 <div className="text-xs text-slate-400 mt-0.5">
-                  {company?.region || "地区未填写"} · 认证：{BUYER_VERIFY_STATUS_CN[verifyStatus]}
+                  {company?.region || "地区未填写"} · 认证：{statusLabel("buyerVerification", verifyStatus)}
                 </div>
               </div>
               <span

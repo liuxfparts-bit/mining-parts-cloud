@@ -21,6 +21,7 @@ export type QuoteItemT = {
 export type ExistingQuoteT = {
   id: number;
   quotedCount: number;
+  validUntil?: string | null;
   attachments: string | null;
   items: {
     rfqItemId: number;
@@ -96,6 +97,11 @@ export default function QuoteForm({
       return [];
     }
   });
+  const [validUntil, setValidUntil] = useState(() => {
+    if (!existing?.validUntil) return "";
+    const d = new Date(existing.validUntil);
+    return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+  });
   const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -118,7 +124,7 @@ export default function QuoteForm({
     try {
       const fd = new FormData();
       fd.append("file", f);
-      fd.append("scope", "quote");
+      fd.append("scope", "quote-attachment");
       const r = await fetch("/api/upload", { method: "POST", body: fd, credentials: "include" });
       if (r.status === 401) {
         setErr("登录已失效，即将跳转登录…");
@@ -170,6 +176,7 @@ export default function QuoteForm({
         )
       );
       fd.append("attachments", JSON.stringify(attachments));
+      if (validUntil) fd.append("validUntil", validUntil);
       if (invitationToken) fd.append("invitationToken", invitationToken);
       const res = await fetch("/api/quote", { method: "POST", body: fd, credentials: "include" });
       if (res.status === 401) {
@@ -217,6 +224,7 @@ export default function QuoteForm({
       </div>
 
       {/* 逐项报价 */}
+      <p className="mb-2 text-xs text-slate-500 md:hidden">报价明细可左右滑动查看完整字段</p>
       <div className="overflow-x-auto mb-4">
         <table className="w-full text-sm min-w-[760px] border-collapse">
           <thead>
@@ -288,6 +296,7 @@ export default function QuoteForm({
                       value={row.quality}
                       onChange={(e) => update(i, { quality: e.target.value })}
                       className="h-9 w-36 rounded-md border border-[#dce2e6] bg-white px-1 text-xs">
+                      {!QUALITIES.includes(row.quality) && row.quality && <option value={row.quality}>当前值：{row.quality}</option>}
                       {QUALITIES.map((q) => <option key={q} value={q}>{QUALITY_LABEL[q]}</option>)}
                     </select>
                   </td>
@@ -305,6 +314,18 @@ export default function QuoteForm({
             })}
           </tbody>
         </table>
+      </div>
+
+      <div className="flex items-center gap-3 mb-4 text-sm">
+        <label htmlFor="quote-valid-until">报价有效期（选填）</label>
+        <input
+          id="quote-valid-until"
+          type="date"
+          value={validUntil}
+          onChange={(e) => setValidUntil(e.target.value)}
+          className="h-9 rounded-md border border-[#dce2e6] bg-white px-2 text-xs"
+        />
+        <span className="text-xs text-slate-500">留空表示未声明有效期；历史报价不自动补造日期。</span>
       </div>
 
       {err && <p className="text-red-500 text-sm mb-3">{err}</p>}

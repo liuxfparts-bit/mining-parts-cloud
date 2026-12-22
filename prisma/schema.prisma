@@ -17,132 +17,141 @@ datasource db {
 
 // ========== 品牌 ==========
 model Brand {
-  id        Int        @id @default(autoincrement())
-  slug      String     @unique
-  name      String     @unique  // 中文品牌名
-  nameEn    String?    // 英文品牌名
-  country   String?    // 国家
-  logo      String?    // Logo URL
-  website   String?    // 官网
-  description String?  // 品牌介绍
-  seoTitle      String?  // SEO 标题
-  seoDescription String? // SEO 描述
-  status    String     @default("ACTIVE") // ACTIVE / INACTIVE
-  equipment Equipment[]
-  partNumbers PartNumber[]
-  rfqs       RFQ[]
-  rfqItems   RFQItem[]
+  id                Int                @id @default(autoincrement())
+  slug              String             @unique
+  name              String             @unique // 中文品牌名
+  nameEn            String? // 英文品牌名
+  country           String? // 国家
+  logo              String? // Logo URL
+  website           String? // 官网
+  description       String? // 品牌介绍
+  seoTitle          String? // SEO 标题
+  seoDescription    String? // SEO 描述
+  status            String             @default("ACTIVE") // ACTIVE / INACTIVE
+  equipment         Equipment[]
+  partNumbers       PartNumber[]
+  rfqs              RFQ[]
+  rfqItems          RFQItem[]
   equipmentRequests EquipmentRequest[]
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
 }
 
 // ========== 设备型号 ==========
 model Equipment {
-  id            Int       @id @default(autoincrement())
-  slug          String    @unique
-  brandId       Int
-  brand         Brand     @relation(fields: [brandId], references: [id])
-  model         String    @unique  // MB670-1 / LS190
-  name          String    // 中文设备名
-  nameEn        String?   // 英文设备名
-  series        String?   // 系列（如 LS 系列、LH 系列）
-  equipmentType String    // LHD / Bolter Miner / Shuttle Car / Shearer / Jumbo
-  application   String?   // 应用场景：井下出矿 / 掘进 / 长壁采煤
-  mineType      String?   // 矿山类型：地下金属矿 / 井工矿 / 露天矿
-  manufacturer  String?   // 制造商全称
-  productionYear Int?     // 生产年份
-  description   String?
-  imageUrl      String?   // 设备图片
-  brochure      String?   // 手册 PDF URL
-  status        String    @default("ACTIVE") // ACTIVE / INACTIVE
-  rfqs          RFQ[]
+  id                  Int                            @id @default(autoincrement())
+  slug                String                         @unique
+  brandId             Int
+  brand               Brand                          @relation(fields: [brandId], references: [id])
+  model               String                         @unique // MB670-1 / LS190
+  name                String // 中文设备名
+  nameEn              String? // 英文设备名
+  series              String? // 系列（如 LS 系列、LH 系列）
+  equipmentType       String // LHD / Bolter Miner / Shuttle Car / Shearer / Jumbo
+  application         String? // 应用场景：井下出矿 / 掘进 / 长壁采煤
+  mineType            String? // 矿山类型：地下金属矿 / 井工矿 / 露天矿
+  manufacturer        String? // 制造商全称
+  productionYear      Int? // 生产年份
+  description         String?
+  imageUrl            String? // 设备图片
+  brochure            String? // 手册 PDF URL
+  status              String                         @default("ACTIVE") // ACTIVE / INACTIVE
+  rfqs                RFQ[]
   // V3.1 多对多：PN ↔ 设备型号 正式关系
   partNumberRelations PartNumberEquipment[]
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  fitmentApplications PartNumberFitmentApplication[] @relation("FitmentApplicationEquipment")
+  createdAt           DateTime                       @default(now())
+  updatedAt           DateTime                       @updatedAt
 }
 
 // ========== 配件分类 ==========
 model Category {
-  id          Int         @id @default(autoincrement())
-  slug        String      @unique
-  name        String      // 液压件 / 结构件 / 耐磨件
-  nameEn      String?
-  parentId    Int?
-  parent      Category?   @relation("CategoryTree", fields: [parentId], references: [id])
-  children    Category[]  @relation("CategoryTree")
-  description String?
-  sortOrder   Int         @default(0)
-  partNumbers PartNumber[]
-  rfqs        RFQ[]
+  id                 Int                 @id @default(autoincrement())
+  slug               String              @unique
+  name               String // 液压件 / 结构件 / 耐磨件
+  nameEn             String?
+  parentId           Int?
+  parent             Category?           @relation("CategoryTree", fields: [parentId], references: [id])
+  children           Category[]          @relation("CategoryTree")
+  description        String?
+  sortOrder          Int                 @default(0)
+  partNumbers        PartNumber[]
+  rfqs               RFQ[]
   partNumberRequests PartNumberRequest[]
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 }
 
 // ========== 件号（Part Number） ==========
 model PartNumber {
-  id            Int       @id @default(autoincrement())
-  number        String    @unique  // part_number：XP210162
-  slug          String    @unique
-  name          String    // part_name：锚杆机压块
-  nameEn        String?   // part_name_en
-  category      String    // 兼容旧字符串分类
-  categoryId    Int?      // category_id 关联 Category
-  categoryRel   Category? @relation(fields: [categoryId], references: [id])
-  oldPartNumber String?   // old_part_number：旧件号
-  newPartNumber String?   // new_part_number：新件号
+  id                    Int        @id @default(autoincrement())
+  number                String     @unique // part_number：XP210162
+  slug                  String     @unique
+  name                  String // part_name：锚杆机压块
+  nameEn                String? // part_name_en
+  category              String // 兼容旧字符串分类
+  categoryId            Int? // category_id 关联 Category
+  categoryRel           Category?  @relation(fields: [categoryId], references: [id])
+  oldPartNumber         String? // old_part_number：旧件号
+  newPartNumber         String? // new_part_number：新件号
   alternativePartNumber String? // alternative_part_number：替代件号
-  oemStatus     String    @default("AFTERMARKET") // OEM / AFTERMARKET / REPLACEMENT
-  description   String?
-  application   String?   // 应用场景
-  specification String?   // 规格
-  material      String?   // 材质
-  drawing       String?   // 图纸 URL
-  images        String?   // JSON 数组字符串
-  verified      Boolean   @default(false) // 兼容字段：由 verificationStatus+publishStatus 派生（VERIFIED+READY => true），V3.1 起不作唯一质量判断依据
-  supplierCount Int       @default(0)  // 供应商数（缓存）
-  inquiryCount  Int       @default(0)  // 询价数（缓存）
-  viewCount     Int       @default(0)  // 浏览数
-  seoTitle      String?
-  seoDescription String?
-  brandId       Int?
-  brand         Brand?    @relation(fields: [brandId], references: [id])
-  products      Product[]
-  rfqs          RFQ[]
-  rfqItems      RFQItem[]
-  favorites     Favorite[]
+  oemStatus             String     @default("AFTERMARKET") // OEM / AFTERMARKET / REPLACEMENT（历史属性，不作核验依据）
+  // ===== KPY-OPS-04A 编号归属：与件号身份核验分别表达。历史记录一律 UNCONFIRMED，不按 oemStatus 批量推断 =====
+  numberOwnerType        NumberOwnerType @default(UNCONFIRMED)
+  description           String?
+  application           String? // 应用场景
+  specification         String? // 规格
+  material              String? // 材质
+  drawing               String? // 图纸 URL
+  images                String? // JSON 数组字符串
+  verified              Boolean    @default(false) // 兼容字段：由 verificationStatus+publishStatus 派生（VERIFIED+READY => true），V3.1 起不作唯一质量判断依据
+  supplierCount         Int        @default(0) // 供应商数（缓存）
+  inquiryCount          Int        @default(0) // 询价数（缓存）
+  viewCount             Int        @default(0) // 浏览数
+  seoTitle              String?
+  seoDescription        String?
+  brandId               Int?
+  brand                 Brand?     @relation(fields: [brandId], references: [id])
+  products              Product[]
+  oemReferenceProducts  Product[]           @relation("ProductOemReference")
+  rfqs                  RFQ[]
+  rfqItems              RFQItem[]
+  favorites             Favorite[]
 
   // ===== V3.1 数据治理字段（正式验证体系） =====
   // normalizedPartNumber：归一化件号。Stage 1 为 nullable；回填并确认无冲突后再建 unique index。新导入数据必须填写。
-  normalizedPartNumber String?
+  normalizedPartNumber               String?
   // verificationStatus：数据验证状态【唯一真相源】（CANDIDATE/UNVERIFIED/VERIFIED/CONFLICT/REJECTED）
-  verificationStatus  PartNumberVerificationStatus @default(UNVERIFIED)
+  verificationStatus                 PartNumberVerificationStatus          @default(UNVERIFIED)
   // modelEvidence：型号证据级别（EXPLICIT 明确 / INFERRED 推断 / NOT_EXPLICIT 无明确）
-  modelEvidence       ModelEvidenceStatus @default(NOT_EXPLICIT)
+  modelEvidence                      ModelEvidenceStatus                   @default(NOT_EXPLICIT)
   // confidence：数据置信度（HIGH/MEDIUM/LOW）
-  confidence          DataConfidence @default(MEDIUM)
+  confidence                         DataConfidence                        @default(MEDIUM)
   // publishStatus：发布状态（READY 公开展示 / HOLD 暂缓 / HIDDEN 隐藏）
-  publishStatus       PartNumberPublishStatus @default(HOLD)
+  publishStatus                      PartNumberPublishStatus               @default(HOLD)
   // evidenceSummary：证据摘要（来源文件、核对说明等）
-  evidenceSummary     String? @db.Text
+  evidenceSummary                    String?                               @db.Text
   // sourceFiles：来源文件列表（JSON 数组字符串）
-  sourceFiles         String? @db.Text
+  sourceFiles                        String?                               @db.Text
   // originalDescriptionEn / Cn：原始描述（保留导入原始值，不随标准化覆盖）
-  originalDescriptionEn String?
-  originalDescriptionCn String?
+  originalDescriptionEn              String?
+  originalDescriptionCn              String?
   // lastVerifiedAt / verifiedById：最近验证时间与验证人（User.id）
-  lastVerifiedAt      DateTime?
-  verifiedById        Int?
+  lastVerifiedAt                     DateTime?
+  verifiedById                       Int?
   // 多对多设备关系（正式）与验证审计
-  equipmentRelations  PartNumberEquipment[]
-  auditLogs           PartNumberAuditLog[]
+  equipmentRelations                 PartNumberEquipment[]
+  auditLogs                          PartNumberAuditLog[]
   // ===== V3.6 Cross Reference（件号交叉引用，双向 self-relation） =====
-  crossReferencesAsSource PartNumberCrossReference[] @relation("CrossReferenceSource")
-  crossReferencesAsTarget PartNumberCrossReference[] @relation("CrossReferenceTarget")
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  crossReferencesAsSource            PartNumberCrossReference[]            @relation("CrossReferenceSource")
+  crossReferencesAsTarget            PartNumberCrossReference[]            @relation("CrossReferenceTarget")
+  fitmentApplications                PartNumberFitmentApplication[]        @relation("FitmentApplicationPartNumber")
+  crossReferenceApplicationsAsSource PartNumberCrossReferenceApplication[] @relation("CrossRefApplicationSource")
+  crossReferenceApplicationsAsTarget PartNumberCrossReferenceApplication[] @relation("CrossRefApplicationTarget")
+  // ===== KPY-V2-S1-01（合成隔离首切片）加法型关联：不新增既有表字段，仅建立只读关联 =====
+  s1PublicProjections                S1PublicProjection[]
+  createdAt                          DateTime                              @default(now())
+  updatedAt                          DateTime                              @updatedAt
 
   @@index([number])
   @@index([categoryId])
@@ -155,150 +164,191 @@ model PartNumber {
 // ========== 产品（供应商实际供应的产品） ==========
 // PartNumber（标准件号）→ Product（某供应商的具体产品）→ Supplier
 model Product {
-  id            Int      @id @default(autoincrement())
-  partNumberId  Int
-  partNumber    PartNumber @relation(fields: [partNumberId], references: [id])
-  supplierId    Int
-  supplier      Supplier @relation(fields: [supplierId], references: [id])
-  name          String   // product_name
-  nameEn        String?  // product_name_en
-  productType   String   @default("AFTERMARKET") // OEM / Replacement / Aftermarket / Used / Reconditioned
-  oemNumber     String?  // OEM 件号
-  description   String?
-  specification String?  // 规格
-  material      String?  // 材质
-  application   String?  // 应用
-  price         Float?
-  currency      String   @default("CNY")
-  moq           Int?     // 最小起订量
-  stock         Int?     // 库存数量
-  stockStatus   String   @default("IN_STOCK") // IN_STOCK / OUT_OF_STOCK / MADE_TO_ORDER
-  leadTime      String?  // 交期
-  warranty      String?  // 质保期
-  images        String?  // JSON 数组
-  datasheet     String?  // 规格书 PDF
-  drawing       String?  // 图纸
-  status        String   @default("ACTIVE") // ACTIVE / INACTIVE
-  verificationStatus String  @default("UNVERIFIED") // UNVERIFIED / PENDING / VERIFIED / REJECTED
+  id                 Int        @id @default(autoincrement())
+  partNumberId       Int
+  partNumber         PartNumber @relation(fields: [partNumberId], references: [id])
+  supplierId         Int
+  supplier           Supplier   @relation(fields: [supplierId], references: [id])
+  name               String // product_name
+  nameEn             String? // product_name_en
+  productType        String     @default("AFTERMARKET") // OEM / Replacement / Aftermarket / Used / Reconditioned
+  oemNumber          String? // OEM 件号
+  description        String?
+  specification      String? // 规格
+  material           String? // 材质
+  application        String? // 应用
+  price              Float?
+  currency           String     @default("CNY")
+  moq                Int? // 最小起订量
+  stock              Int? // 库存数量
+  stockStatus        String     @default("IN_STOCK") // IN_STOCK / OUT_OF_STOCK / MADE_TO_ORDER
+  leadTime           String? // 交期
+  warranty           String? // 质保期
+  images             String? // JSON 数组
+  datasheet          String? // 规格书 PDF
+  drawing            String? // 图纸
+  status             String     @default("ACTIVE") // ACTIVE / INACTIVE
+  verificationStatus String     @default("UNVERIFIED") // UNVERIFIED / PENDING / VERIFIED / REJECTED
   verificationReason String?
-  verifiedAt    DateTime?
-  verifiedBy    Int?
-  rejectedAt    DateTime?
-  rejectedBy    Int?
-  quotes        Quote[]
-  isFeatured    Boolean   @default(false)
-  featuredOrder Int       @default(0)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  verifiedAt         DateTime?
+  verifiedBy         Int?
+  rejectedAt         DateTime?
+  rejectedBy         Int?
+  quotes             Quote[]
+  isFeatured         Boolean    @default(false)
+  featuredOrder      Int        @default(0)
+  // ===== KPY-OPS-04A 统一业务数据契约 V1.1 =====
+  // contractVersion：1 = 历史记录（沿用旧规则，供货性质与状态未按新规则确认）；2 = 按新契约提交并审核
+  contractVersion         Int             @default(1)
+  supplyNature            SupplyNature?
+  productCondition        ProductCondition?
+  supplierPartNumber      String? // 供应商自有件号
+  declaredOemNumber       String? // 供应商申报的原厂件号（未经核验，不自动成为知识库事实）
+  oemReferencePartNumberId Int? // 已核验的原厂参考件号
+  oemReferencePartNumber  PartNumber?     @relation("ProductOemReference", fields: [oemReferencePartNumberId], references: [id])
+  sourceEvidence          Json? // 来源证据清单 [{url,name,size,mime,uploadedAt}]，文件存私有目录，仅所属供应商与管理员可读
+  sourceVerifiedAt        DateTime?
+  sourceVerifiedById      Int?
+  legacyProductType       String? // 迁移时封存的原产品类型
+  legacyOemNumber         String? // 迁移时封存的原 OEM 件号
+  legacyPublicExempt      Boolean         @default(false) // 仅迁移时已公开的历史记录为 true
+  duplicateOfProductId    Int? // 历史重复标记，不删除
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
 
   @@unique([partNumberId, supplierId, oemNumber])
   @@index([supplierId])
   @@index([partNumberId])
+  // 四维最小判重，只约束按新契约提交的产品；历史重复记录不受影响
+  @@unique([supplierId, partNumberId, supplyNature, productCondition], map: "Product_contract_dedup_key")
 }
 
 // ========== 供应商 ==========
 // ========== 供应商 ==========
 model Supplier {
-  id             Int       @id @default(autoincrement())
-  slug           String    @unique
-  name           String    // company_name 公司全称
-  nameEn         String?   // company_name_en
-  shortName      String?   // short_name 简称
-  logo           String?   // logo URL
-  province       String?   // 省
-  city           String?   // 市
-  address        String?
-  contactName    String?   // 联系人
-  position       String?   // 职位
-  mobile         String?   // 手机
-  telephone      String?   // 座机
-  email          String?
-  website        String?
-  wechat         String?
-  whatsapp       String?
-  mainBusiness   String    // main_business 主营业务
-  mainBrands     String?   // main_brands 主营品牌
-  mainEquipment  String?   // main_equipment 主营设备
-  description    String?   // 公司简介
-  factoryImages  String?   // 工厂图片 JSON
-  certificates   String?   // 证书 JSON
-  verifiedStatus String    @default("PENDING") // PENDING / VERIFIED / REJECTED
-  memberLevel    String    @default("FREE") // FREE / BRONZE / SILVER / GOLD
-  businessLicense String?
-  rejectionReason String?
-  approvedAt      DateTime?
-  approvedBy      Int?
-  rejectedAt      DateTime?
-  rejectedBy      Int?
+  id                         Int                                   @id @default(autoincrement())
+  slug                       String                                @unique
+  name                       String // company_name 公司全称
+  nameEn                     String? // company_name_en
+  shortName                  String? // short_name 简称
+  logo                       String? // logo URL
+  province                   String? // 省
+  city                       String? // 市
+  address                    String?
+  contactName                String? // 联系人
+  position                   String? // 职位
+  mobile                     String? // 手机
+  telephone                  String? // 座机
+  email                      String?
+  website                    String?
+  wechat                     String?
+  whatsapp                   String?
+  mainBusiness               String // main_business 主营业务
+  mainBrands                 String? // main_brands 主营品牌
+  mainEquipment              String? // main_equipment 主营设备
+  description                String? // 公司简介
+  factoryImages              String? // 工厂图片 JSON
+  certificates               String? // 证书 JSON
+  verifiedStatus             String                                @default("PENDING") // PENDING / VERIFIED / REJECTED
+  memberLevel                String                                @default("FREE") // FREE / BRONZE / SILVER / GOLD
+  businessLicense            String?
+  rejectionReason            String?
+  approvedAt                 DateTime?
+  approvedBy                 Int?
+  rejectedAt                 DateTime?
+  rejectedBy                 Int?
   // 运营数据（缓存）
-  productCount     Int     @default(0)
-  equipmentCount   Int     @default(0)
-  partNumberCount  Int     @default(0)
-  responseRate     Float?  // 回复率 %
-  viewCount        Int     @default(0)
-  inquiryCount     Int     @default(0)
-  products     Product[]
-  quotes       Quote[]
-  users        User[]
-  invitations  RFQInvitation[]
-  partNumberRequests PartNumberRequest[]
-  equipmentRequests  EquipmentRequest[]
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  productCount               Int                                   @default(0)
+  equipmentCount             Int                                   @default(0)
+  partNumberCount            Int                                   @default(0)
+  responseRate               Float? // 回复率 %
+  viewCount                  Int                                   @default(0)
+  inquiryCount               Int                                   @default(0)
+  products                   Product[]
+  quotes                     Quote[]
+  users                      User[]
+  invitations                RFQInvitation[]
+  partNumberRequests         PartNumberRequest[]
+  equipmentRequests          EquipmentRequest[]
+  fitmentApplications        PartNumberFitmentApplication[]        @relation("FitmentApplicationSupplier")
+  crossReferenceApplications PartNumberCrossReferenceApplication[] @relation("CrossRefApplicationSupplier")
+  createdAt                  DateTime                              @default(now())
+  updatedAt                  DateTime                              @updatedAt
 }
 
 // ========== 用户系统 ==========
 // role: BUYER（采购方）/ SUPPLIER（供应商）/ ADMIN（管理员）
 model User {
-  id            Int       @id @default(autoincrement())
-  email         String    @unique
-  passwordHash  String?   // 预留，后续接 NextAuth/Auth.js
-  name          String
-  avatar        String?
-  role          String    @default("BUYER") // BUYER / SUPPLIER / ADMIN
-  supplierId    Int?      // 供应商用户关联 Supplier
-  supplier      Supplier? @relation(fields: [supplierId], references: [id])
+  id                                  Int                                   @id @default(autoincrement())
+  email                               String                                @unique
+  passwordHash                        String? // 预留，后续接 NextAuth/Auth.js
+  name                                String
+  avatar                              String?
+  role                                String                                @default("BUYER") // BUYER / SUPPLIER / ADMIN
+  supplierId                          Int? // 供应商用户关联 Supplier
+  supplier                            Supplier?                             @relation(fields: [supplierId], references: [id])
   // 采购商企业（主子账号体系）
-  buyerCompanyId Int?
-  buyerCompany   BuyerCompany? @relation(fields: [buyerCompanyId], references: [id])
-  isOwner       Boolean   @default(false) // 企业唯一主账号（主采购员）
-  position      String?   // 子账号岗位角色（采购员/经理等）
-  phone         String?
-  company       String?   // 采购方公司名
-  emailVerified DateTime?
-  status        String    @default("ACTIVE") // ACTIVE / DISABLED
-  favorites     Favorite[]
-  notifications Notification[]
-  passwordResetTokens PasswordResetToken[]
+  buyerCompanyId                      Int?
+  buyerCompany                        BuyerCompany?                         @relation(fields: [buyerCompanyId], references: [id])
+  isOwner                             Boolean                               @default(false) // 企业唯一主账号（主采购员）
+  position                            String? // 子账号岗位角色（采购员/经理等）
+  phone                               String?
+  company                             String? // 采购方公司名
+  emailVerified                       DateTime?
+  status                              String                                @default("ACTIVE") // ACTIVE / DISABLED
+  sessionVersion                      Int                                   @default(0) // bump to invalidate all existing JWT sessions
+  favorites                           Favorite[]
+  notifications                       Notification[]
+  passwordResetTokens                 PasswordResetToken[]
   // V3.6 Cross Reference 验证人反向关系
-  verifiedCrossReferences PartNumberCrossReference[] @relation("CrossReferenceVerifiedBy")
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  verifiedCrossReferences             PartNumberCrossReference[]            @relation("CrossReferenceVerifiedBy")
+  fitmentApplicationsSubmitted        PartNumberFitmentApplication[]        @relation("FitmentApplicationSubmitter")
+  fitmentApplicationsReviewed         PartNumberFitmentApplication[]        @relation("FitmentApplicationReviewer")
+  crossReferenceApplicationsSubmitted PartNumberCrossReferenceApplication[] @relation("CrossRefApplicationSubmitter")
+  crossReferenceApplicationsReviewed  PartNumberCrossReferenceApplication[] @relation("CrossRefApplicationReviewer")
+  createdAt                           DateTime                              @default(now())
+  updatedAt                           DateTime                              @updatedAt
 }
 
 // ========== 采购商企业（认证 + 主子账号） ==========
 model BuyerCompany {
-  id             Int       @id @default(autoincrement())
-  companyName    String    // 企业名称
-  unifiedCode    String?   // 统一社会信用代码 / 营业执照号
-  licenseImage   String?   // 营业执照照片 URL
-  contactName    String?   // 联系人
-  contactPhone   String?   // 联系电话
-  region         String?   // 地区
-  address        String?   // 企业地址
-  verifiedStatus String    @default("UNSUBMITTED") // UNSUBMITTED / PENDING / VERIFIED / REJECTED
-  rejectionReason String?  // 驳回原因
-  level          String    @default("NORMAL") // NORMAL / BRONZE / SILVER / GOLD 企业等级
-  ownerUserId    Int?      // 唯一主账号（主采购员）
-  submittedAt    DateTime? // 提交认证时间
-  verifiedAt     DateTime? // 审核通过时间
-  verifiedBy     Int?      // 审核人
-  users          User[]    // 企业下所有采购员（主账号 + 子账号）
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id              Int       @id @default(autoincrement())
+  companyName     String // 企业名称
+  unifiedCode     String? // 统一社会信用代码 / 营业执照号
+  licenseImage    String? // 营业执照照片 URL
+  contactName     String? // 联系人
+  contactPhone    String? // 联系电话
+  region          String? // 地区
+  address         String? // 企业地址
+  verifiedStatus  String    @default("UNSUBMITTED") // UNSUBMITTED / PENDING / VERIFIED / REJECTED
+  rejectionReason String? // 驳回原因
+  level           String    @default("NORMAL") // NORMAL / BRONZE / SILVER / GOLD 企业等级
+  ownerUserId     Int? // 唯一主账号（主采购员）
+  submittedAt     DateTime? // 提交认证时间
+  verifiedAt      DateTime? // 审核通过时间
+  verifiedBy      Int? // 审核人
+  users           User[] // 企业下所有采购员（主账号 + 子账号）
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@index([verifiedStatus])
   @@index([ownerUserId])
+}
+
+// ========== 安全与管理员操作审计 ==========
+model SecurityAuditLog {
+  id          Int      @id @default(autoincrement())
+  actorUserId Int?
+  action      String
+  targetType  String
+  targetId    String?
+  summary     String?  @db.Text
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@index([actorUserId])
+  @@index([action])
+  @@index([createdAt])
 }
 
 // ========== 密码重置 Token ==========
@@ -317,105 +367,145 @@ model PasswordResetToken {
 
 // ========== 收藏（采购用户收藏件号） ==========
 model Favorite {
-  id           Int      @id @default(autoincrement())
+  id           Int        @id @default(autoincrement())
   userId       Int
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   partNumberId Int
   partNumber   PartNumber @relation(fields: [partNumberId], references: [id], onDelete: Cascade)
-  createdAt    DateTime @default(now())
+  createdAt    DateTime   @default(now())
 
   @@unique([userId, partNumberId])
   @@index([userId])
 }
 
+// ========== 业务事实真实性 ==========
+// UNKNOWN: 历史数据尚未人工归类；REAL: 真实业务；TEST: 测试/演练业务。
+// 数据库默认 UNKNOWN，避免 migration 将历史数据误判为真实业务。
+enum BusinessAuthenticity {
+  UNKNOWN
+  REAL
+  TEST
+}
+
+// ===== KPY-OPS-04A 统一业务数据契约 =====
+// 供货性质（供应商提供的是什么来源的产品），与件号身份、产品状态相互独立
+enum SupplyNature {
+  ORIGINAL // 原厂来源；仅 NEW + 来源已核实 时展示为“原厂正品 · 全新”
+  AFTERMARKET // 非原厂替代件
+  UNCONFIRMED // 来源待确认（不得公开发布）
+}
+
+// 产品状态（供应商提供的产品处于什么状态）；UNCONFIRMED 仅历史数据使用
+enum ProductCondition {
+  NEW
+  USED
+  REFURBISHED
+  REMANUFACTURED
+  UNCONFIRMED
+}
+
+// 编号归属（这个号是谁的编号体系），与件号身份核验分别表达
+enum NumberOwnerType {
+  OEM // 原厂编号
+  NON_OEM // 非原厂编号
+  UNCONFIRMED // 编号归属待确认
+}
+
 // ========== 询价单 RFQ ==========
 model RFQ {
-  id             Int        @id @default(autoincrement())
-  title          String
-  userID         Int?       // user_id 提交人（预留）
-  companyID      Int?       // company_id 采购企业（预留）
+  id                   Int                  @id @default(autoincrement())
+  title                String
+  userID               Int? // user_id 提交人（预留）
+  companyID            Int? // company_id 采购企业（预留）
   // 关联实体
-  brandId        Int?
-  brand          Brand?     @relation(fields: [brandId], references: [id])
-  equipmentId    Int?
-  equipment      Equipment? @relation(fields: [equipmentId], references: [id])
-  partNumberId   Int?
-  partNumber     PartNumber? @relation(fields: [partNumberId], references: [id])
-  categoryId     Int?
-  category       Category?  @relation(fields: [categoryId], references: [id])
+  brandId              Int?
+  brand                Brand?               @relation(fields: [brandId], references: [id])
+  equipmentId          Int?
+  equipment            Equipment?           @relation(fields: [equipmentId], references: [id])
+  partNumberId         Int?
+  partNumber           PartNumber?          @relation(fields: [partNumberId], references: [id])
+  categoryId           Int?
+  category             Category?            @relation(fields: [categoryId], references: [id])
   // 冗余文本
-  productName    String?    // 产品名称
-  partNumberStr  String?    // 自由文本件号
-  equipmentModel String?
-  brandName      String?    // 冗余品牌名
+  productName          String? // 产品名称
+  partNumberStr        String? // 自由文本件号
+  equipmentModel       String?
+  brandName            String? // 冗余品牌名
   // 采购需求
-  quantity       Int        @default(1)
-  unit           String     @default("pcs")
-  description    String
-  images         String?    // JSON
-  attachments    String?    // JSON
-  purchaseType   String     @default("NORMAL") // STOCK / NORMAL / URGENT / LONG_TERM / PROJECT
-  deliveryDate   DateTime?  // 期望交货日期
-  deliveryLocation String?  // 交货地点
-  incoterm       String?    // FOB / CIF / EXW ...
+  quantity             Int                  @default(1)
+  unit                 String               @default("pcs")
+  description          String
+  images               String? // JSON
+  attachments          String? // JSON
+  purchaseType         String               @default("NORMAL") // STOCK / NORMAL / URGENT / LONG_TERM / PROJECT
+  deliveryDate         DateTime? // 期望交货日期
+  deliveryLocation     String? // 交货地点
+  incoterm             String? // FOB / CIF / EXW ...
   // 联系方式
-  contactName    String
-  contactPhone   String
-  contactEmail   String?
-  whatsapp       String?
+  contactName          String
+  contactPhone         String
+  contactEmail         String?
+  whatsapp             String?
   // 可见性与匹配
-  visibility     String     @default("PUBLIC") // PUBLIC / MATCHED_SUPPLIERS / PRIVATE
-  matchedSuppliers String?  // JSON 数组
-  status         String     @default("COLLECTING") // COLLECTING / QUOTED / SELECTED / CLOSED / EXPIRED
-  region         String?
-  rfqNo          String?    // 编号，如 RFQ-20260915-001
-  quotes         Quote[]
-  items          RFQItem[]
-  invitations    RFQInvitation[]
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
-  expiresAt      DateTime?  // 询价过期时间
+  visibility           String               @default("PUBLIC") // PUBLIC / MATCHED_SUPPLIERS / PRIVATE
+  matchedSuppliers     String? // JSON 数组
+  status               String               @default("COLLECTING") // COLLECTING / QUOTED / SELECTED / CLOSED / EXPIRED
+  businessAuthenticity BusinessAuthenticity @default(UNKNOWN)
+  region               String?
+  rfqNo                String? // 编号，如 RFQ-20260915-001
+  quotes               Quote[]
+  items                RFQItem[]
+  invitations          RFQInvitation[]
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  expiresAt            DateTime? // 询价过期时间
+
+  @@index([businessAuthenticity, createdAt])
 }
 
 // ========== 报价 Quote ==========
 model Quote {
-  id           Int      @id @default(autoincrement())
-  rfqId        Int
-  rfq          RFQ      @relation(fields: [rfqId], references: [id])
-  supplierId   Int
-  supplier     Supplier @relation(fields: [supplierId], references: [id])
-  productId    Int?
-  product      Product? @relation(fields: [productId], references: [id])
-  unitPrice    Float?   // unit_price
-  currency     String   @default("CNY")
-  quantity     Int?     // 报价数量
-  moq          Int?
-  stockStatus  String?  // IN_STOCK / MADE_TO_ORDER
-  leadTime     String?
-  warranty     String?
-  paymentTerms String?  // 付款条件
-  incoterm     String?  // 贸易术语
-  remarks      String?  // remarks
-  attachments  String?  // JSON
-  totalAmount  Float?   // 完整报价总额（仅当对所有 Item 都有有效报价时）
-  quotedCount  Int      @default(0) // 已报价项数
-  status       String   @default("PENDING") // PENDING / ACCEPTED / REJECTED / WITHDRAWN
-  items        QuoteItem[]
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                   Int                  @id @default(autoincrement())
+  rfqId                Int
+  rfq                  RFQ                  @relation(fields: [rfqId], references: [id])
+  supplierId           Int
+  supplier             Supplier             @relation(fields: [supplierId], references: [id])
+  productId            Int?
+  product              Product?             @relation(fields: [productId], references: [id])
+  unitPrice            Float? // unit_price
+  currency             String               @default("CNY")
+  quantity             Int? // 报价数量
+  moq                  Int?
+  stockStatus          String? // IN_STOCK / MADE_TO_ORDER
+  leadTime             String?
+  warranty             String?
+  paymentTerms         String? // 付款条件
+  incoterm             String? // 贸易术语
+  remarks              String? // remarks
+  attachments          String? // JSON
+  totalAmount          Float? // 完整报价总额（仅当对所有 Item 都有有效报价时）
+  quotedCount          Int                  @default(0) // 已报价项数
+  // R04-D05：报价有效期。历史报价为空表示未知，不自动补造日期。
+  validUntil           DateTime?
+  status               String               @default("PENDING") // PENDING / ACCEPTED / REJECTED / WITHDRAWN
+  businessAuthenticity BusinessAuthenticity @default(UNKNOWN)
+  items                QuoteItem[]
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
 
   @@unique([rfqId, supplierId])
+  @@index([businessAuthenticity, createdAt])
 }
 
 // ========== RFQ 采购明细（一个 RFQ 含多个 Item） ==========
 model RFQItem {
-  id             Int        @id @default(autoincrement())
+  id             Int         @id @default(autoincrement())
   rfqId          Int
-  rfq            RFQ        @relation(fields: [rfqId], references: [id], onDelete: Cascade)
-  seq            Int        @default(1) // 序号 1..N
+  rfq            RFQ         @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  seq            Int         @default(1) // 序号 1..N
   // 关联实体（可空，优先保留文本冗余）
   brandId        Int?
-  brand          Brand?     @relation(fields: [brandId], references: [id])
+  brand          Brand?      @relation(fields: [brandId], references: [id])
   partNumberId   Int?
   partNumber     PartNumber? @relation(fields: [partNumberId], references: [id])
   // 冗余文本
@@ -424,11 +514,11 @@ model RFQItem {
   productName    String?
   partNumberStr  String?
   // 采购需求
-  quantity       Int        @default(1)
-  unit           String     @default("pcs")
+  quantity       Int         @default(1)
+  unit           String      @default("pcs")
   description    String?
-  images         String?    // JSON 数组
-  createdAt      DateTime   @default(now())
+  images         String? // JSON 数组
+  createdAt      DateTime    @default(now())
   quoteItems     QuoteItem[]
 
   @@index([rfqId])
@@ -445,139 +535,142 @@ model QuoteItem {
   currency    String   @default("CNY") // CNY / USD / EUR / INR / RUB / ZAR
   quantity    Int?
   leadTime    String?
-  quality     String?  // OEM / OEM_COMPATIBLE / AFTERMARKET / REPLACEMENT / OTHER
+  quality     String? // OEM / OEM_COMPATIBLE / AFTERMARKET / REPLACEMENT / OTHER
   moq         Int?
-  stockStatus String?  // IN_STOCK / MADE_TO_ORDER / OUT_OF_STOCK
+  stockStatus String? // IN_STOCK / MADE_TO_ORDER / OUT_OF_STOCK
   remarks     String?
   createdAt   DateTime @default(now())
 
+  @@unique([quoteId, rfqItemId])
   @@index([quoteId])
   @@index([rfqItemId])
-  @@unique([quoteId, rfqItemId])
 }
 
 // ========== 询价邀请（采购商邀请供应商报价） ==========
 model RFQInvitation {
-  id             Int      @id @default(autoincrement())
-  rfqId          Int
-  rfq            RFQ      @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  id                   Int                  @id @default(autoincrement())
+  rfqId                Int
+  rfq                  RFQ                  @relation(fields: [rfqId], references: [id], onDelete: Cascade)
   // 注册供应商（可选；外部供应商该字段为空）
-  supplierId     Int?
-  supplier       Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  supplierId           Int?
+  supplier             Supplier?            @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   // 外部供应商信息（免登录/注册引导）
-  externalCompanyName String?
-  externalContactName String?
-  externalEmail  String?
-  externalPhone  String?
-  token          String   @unique // 唯一邀请 Token，用于外部免登录/注册引导
+  externalCompanyName  String?
+  externalContactName  String?
+  externalEmail        String?
+  externalPhone        String?
+  token                String               @unique // 唯一邀请 Token，用于外部免登录/注册引导
   // PENDING_VIEW 待查看 / VIEWED 已查看 / ACCEPTED 已接受 / QUOTED 已报价 / REJECTED 已拒绝 / EXPIRED 已过期
-  status         String   @default("PENDING_VIEW")
-  invitedAt      DateTime @default(now())
-  viewedAt       DateTime?
-  respondedAt    DateTime?
-  lastReminderAt DateTime?
-  reminderCount  Int      @default(0)
-  rejectReason   String?  // 暂不报价原因：无法供应 / 数量不足 / 交期无法满足 / 产品不在经营范围 / 其他
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  status               String               @default("PENDING_VIEW")
+  businessAuthenticity BusinessAuthenticity @default(UNKNOWN)
+  invitedAt            DateTime             @default(now())
+  viewedAt             DateTime?
+  respondedAt          DateTime?
+  lastReminderAt       DateTime?
+  reminderCount        Int                  @default(0)
+  rejectReason         String? // 暂不报价原因：无法供应 / 数量不足 / 交期无法满足 / 产品不在经营范围 / 其他
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
 
   @@unique([rfqId, supplierId]) // 防止对同一注册供应商重复邀请
   @@index([rfqId])
   @@index([supplierId])
   @@index([status])
+  @@index([businessAuthenticity, createdAt])
 }
 
 // ========== 站内信通知 ==========
 model Notification {
-  id        Int      @id @default(autoincrement())
+  id        Int       @id @default(autoincrement())
   userId    Int
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  type      String   @default("SYSTEM") // RFQ_INVITATION / INVITATION_QUOTED / INVITATION_REJECTED / SYSTEM
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String    @default("SYSTEM") // RFQ_INVITATION / INVITATION_QUOTED / INVITATION_REJECTED / SYSTEM
   title     String
   content   String?
-  link      String?  // 跳转链接
+  link      String? // 跳转链接
   readAt    DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   @@index([userId])
   @@index([readAt])
 }
 
 model PartNumberRequest {
-  id          Int      @id @default(autoincrement())
-  supplierId  Int
-  supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
-  partNumber  String
-  partName    String
-  brandName   String?
+  id             Int       @id @default(autoincrement())
+  supplierId     Int
+  supplier       Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  partNumber     String
+  partName       String
+  brandName      String?
   equipmentModel String?
-  categoryId  Int?
-  category    Category? @relation(fields: [categoryId], references: [id])
-  description String?
-  images      String?
-  status      String   @default("PENDING")
-  reviewReason String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  categoryId     Int?
+  category       Category? @relation(fields: [categoryId], references: [id])
+  description    String?
+  images         String?
+  status         String    @default("PENDING")
+  reviewReason   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 }
 
 model EquipmentRequest {
-  id           Int      @id @default(autoincrement())
-  supplierId   Int
-  supplier     Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
-  brandId      Int?
-  brand        Brand?   @relation(fields: [brandId], references: [id])
-  brandName    String
-  model        String
-  name         String
-  nameEn       String?
-  series       String?
-  equipmentType String
-  application  String?
-  mineType     String?
-  manufacturer String?
-  description  String?
-  imageUrl     String?
-  status       String   @default("PENDING")
-  reviewReason String?
-  reviewedAt   DateTime?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                  Int                            @id @default(autoincrement())
+  supplierId          Int
+  supplier            Supplier                       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  brandId             Int?
+  brand               Brand?                         @relation(fields: [brandId], references: [id])
+  brandName           String
+  model               String
+  name                String
+  nameEn              String?
+  series              String?
+  equipmentType       String
+  application         String?
+  mineType            String?
+  manufacturer        String?
+  description         String?
+  imageUrl            String?
+  status              String                         @default("PENDING")
+  reviewReason        String?
+  reviewedAt          DateTime?
+  fitmentApplications PartNumberFitmentApplication[] @relation("FitmentApplicationEquipmentRequest")
+  createdAt           DateTime                       @default(now())
+  updatedAt           DateTime                       @updatedAt
 }
 
 model Banner {
-  id          Int      @id @default(autoincrement())
+  id          Int       @id @default(autoincrement())
   title       String
   imageUrl    String
-  position    String   @default("HOME_TOP")
+  position    String    @default("HOME_TOP")
   targetType  String
   targetId    Int?
   targetUrl   String?
-  sortOrder   Int      @default(0)
-  status      String   @default("ACTIVE")
+  sortOrder   Int       @default(0)
+  status      String    @default("ACTIVE")
   startAt     DateTime?
   endAt       DateTime?
-  impressions Int      @default(0)
-  clicks      Int      @default(0)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  impressions Int       @default(0)
+  clicks      Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 }
 
 // ========== V3.1 Part Number 验证体系 ==========
 
 // Part Number 数据验证状态（唯一真相源）
 enum PartNumberVerificationStatus {
-  CANDIDATE  // 候选件号（仅存在线索，未确认）
+  CANDIDATE // 候选件号（仅存在线索，未确认）
   UNVERIFIED // 未验证
-  VERIFIED   // 已验证（数据库内证据已验证）
-  CONFLICT   // 数据冲突（同归一化件号多条冲突 / 型号关系矛盾）
-  REJECTED   // 已驳回（确认无效）
+  VERIFIED // 已验证（数据库内证据已验证）
+  CONFLICT // 数据冲突（同归一化件号多条冲突 / 型号关系矛盾）
+  REJECTED // 已驳回（确认无效）
 }
 
 // 型号证据级别：PN ↔ 设备型号关系的证据强度
 enum ModelEvidenceStatus {
-  EXPLICIT     // 明确证据（原厂资料/手册/官方适配表明确对应）
-  INFERRED     // 推断（相似件号、命名规则等推断对应）
+  EXPLICIT // 明确证据（原厂资料/手册/官方适配表明确对应）
+  INFERRED // 推断（相似件号、命名规则等推断对应）
   NOT_EXPLICIT // 无明确证据
 }
 
@@ -590,8 +683,8 @@ enum DataConfidence {
 
 // Part Number 发布状态
 enum PartNumberPublishStatus {
-  READY  // 已就绪，可公开展示（配合 VERIFIED）
-  HOLD   // 暂缓发布（默认）
+  READY // 已就绪，可公开展示（配合 VERIFIED）
+  HOLD // 暂缓发布（默认）
   HIDDEN // 隐藏（不公开展示）
 }
 
@@ -599,18 +692,19 @@ enum PartNumberPublishStatus {
 // 一个 PartNumber 可关联多个 Equipment（设备型号）；一个 Equipment 可被多个 PartNumber 关联。
 // 与 PartNumber.equipmentId（单设备兼容字段）并存：V3.1 保留 equipmentId，PartNumberEquipment 为正式多设备关系。
 model PartNumberEquipment {
-  id                 Int      @id @default(autoincrement())
+  id                 Int                            @id @default(autoincrement())
   partNumberId       Int
-  partNumber         PartNumber @relation(fields: [partNumberId], references: [id], onDelete: Cascade)
+  partNumber         PartNumber                     @relation(fields: [partNumberId], references: [id], onDelete: Cascade)
   equipmentModelId   Int
-  equipmentModel     Equipment @relation(fields: [equipmentModelId], references: [id], onDelete: Cascade)
+  equipmentModel     Equipment                      @relation(fields: [equipmentModelId], references: [id], onDelete: Cascade)
   // 该关系本身的证据级别与验证状态（独立于 PN 全局状态）
-  evidenceStatus     ModelEvidenceStatus @default(NOT_EXPLICIT)
-  verificationStatus PartNumberVerificationStatus @default(UNVERIFIED)
-  evidenceSummary    String? @db.Text  // 该关系的证据摘要
-  sourceReference    String? @db.Text  // 来源引用（文件/页面/说明）
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  evidenceStatus     ModelEvidenceStatus            @default(NOT_EXPLICIT)
+  verificationStatus PartNumberVerificationStatus   @default(UNVERIFIED)
+  evidenceSummary    String?                        @db.Text // 该关系的证据摘要
+  sourceReference    String?                        @db.Text // 来源引用（文件/页面/说明）
+  createdAt          DateTime                       @default(now())
+  updatedAt          DateTime                       @updatedAt
+  applications       PartNumberFitmentApplication[] @relation("FitmentApplicationCanonical")
 
   @@unique([partNumberId, equipmentModelId]) // 防重复关系
   @@index([equipmentModelId])
@@ -619,17 +713,17 @@ model PartNumberEquipment {
 
 // ========== Part Number 验证操作审计日志 ==========
 model PartNumberAuditLog {
-  id                Int      @id @default(autoincrement())
-  partNumberId      Int
-  partNumber        PartNumber @relation(fields: [partNumberId], references: [id], onDelete: Cascade)
-  action            String   // VERIFY / REVERT_TO_UNVERIFIED / MARK_CONFLICT / REJECT / HOLD / PUBLISH ...
-  oldVerification   String?  // 旧 verificationStatus
-  newVerification   String?  // 新 verificationStatus
-  oldPublishStatus  String?  // 旧 publishStatus
-  newPublishStatus  String?  // 新 publishStatus
-  reason            String?  @db.Text // 必填原因/证据说明（管理员操作时强制）
-  changedById       Int?     // 操作人 User.id
-  createdAt         DateTime @default(now())
+  id               Int        @id @default(autoincrement())
+  partNumberId     Int
+  partNumber       PartNumber @relation(fields: [partNumberId], references: [id], onDelete: Cascade)
+  action           String // VERIFY / REVERT_TO_UNVERIFIED / MARK_CONFLICT / REJECT / HOLD / PUBLISH ...
+  oldVerification  String? // 旧 verificationStatus
+  newVerification  String? // 新 verificationStatus
+  oldPublishStatus String? // 旧 publishStatus
+  newPublishStatus String? // 新 publishStatus
+  reason           String?    @db.Text // 必填原因/证据说明（管理员操作时强制）
+  changedById      Int? // 操作人 User.id
+  createdAt        DateTime   @default(now())
 
   @@index([partNumberId])
   @@index([createdAt])
@@ -639,17 +733,17 @@ model PartNumberAuditLog {
 
 // Cross Reference 关系类型
 enum PartNumberCrossReferenceType {
-  SAME_PART       // 完全相同件（同一物理件，不同命名/编号体系，如 114-8516LFL ↔ G5-8516）
+  SAME_PART // 完全相同件（同一物理件，不同命名/编号体系，如 114-8516LFL ↔ G5-8516）
   CROSS_REFERENCE // 交叉引用（可互换/替代，非完全相同）
-  POSSIBLE_MATCH  // 候选匹配（低置信度，待验证，不自动触发商机）
-  SUPERSEDES      // 有向：source 替代 target（新件替代旧件）
+  POSSIBLE_MATCH // 候选匹配（低置信度，待验证，不自动触发商机）
+  SUPERSEDES // 有向：source 替代 target（新件替代旧件）
 }
 
 // Cross Reference 验证状态（关系级，与 PartNumber 自身验证状态分离）
 enum CrossReferenceVerificationStatus {
   CANDIDATE // 候选（系统/用户建议，未验证，不自动触发商机）
-  VERIFIED  // 已验证（Admin 审核通过 + 证据充分，可自动匹配）
-  REJECTED  // 已驳回（确认不匹配，保留历史不物理删除）
+  VERIFIED // 已验证（Admin 审核通过 + 证据充分，可自动匹配）
+  REJECTED // 已驳回（确认不匹配，保留历史不物理删除）
 }
 
 // ========== PN ↔ PN Cross Reference（正式 self-relation） ==========
@@ -663,27 +757,312 @@ enum CrossReferenceVerificationStatus {
 //   CHECK 对称类型时 sourcePartNumberId < targetPartNumberId（canonical）
 //   @@unique([sourcePartNumberId, targetPartNumberId, relationType])（防重复）
 model PartNumberCrossReference {
-  id                 Int                              @id @default(autoincrement())
+  id                 Int                                   @id @default(autoincrement())
   sourcePartNumberId Int
-  sourcePartNumber   PartNumber                       @relation("CrossReferenceSource", fields: [sourcePartNumberId], references: [id], onDelete: Cascade)
+  sourcePartNumber   PartNumber                            @relation("CrossReferenceSource", fields: [sourcePartNumberId], references: [id], onDelete: Cascade)
   targetPartNumberId Int
-  targetPartNumber   PartNumber                       @relation("CrossReferenceTarget", fields: [targetPartNumberId], references: [id], onDelete: Cascade)
+  targetPartNumber   PartNumber                            @relation("CrossReferenceTarget", fields: [targetPartNumberId], references: [id], onDelete: Cascade)
   relationType       PartNumberCrossReferenceType
-  verificationStatus CrossReferenceVerificationStatus @default(CANDIDATE)
-  confidence         DataConfidence                   @default(MEDIUM)
-  evidenceSummary    String?                          @db.Text // 证据摘要（来源文件、核对说明）
-  sourceReference    String?                          @db.Text // 来源引用（文件/页面/技术资料）
+  verificationStatus CrossReferenceVerificationStatus      @default(CANDIDATE)
+  confidence         DataConfidence                        @default(MEDIUM)
+  interchangeability InterchangeabilityLevel               @default(NONE) // 管理员审核后的可互换级别；NONE 不代表可互换
+  evidenceSummary    String?                               @db.Text // 证据摘要（来源文件、核对说明）
+  sourceReference    String?                               @db.Text // 来源引用（文件/页面/技术资料）
   verifiedAt         DateTime?
-  verifiedById       Int?                             // 验证人 User.id
-  verifiedBy         User?                            @relation("CrossReferenceVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
-  rejectionReason    String?                          @db.Text // 驳回原因（REJECTED 时必填）
-  rejectedAt         DateTime?                        // 驳回时间
-  createdAt          DateTime                         @default(now())
-  updatedAt          DateTime                         @updatedAt
+  verifiedById       Int? // 验证人 User.id
+  verifiedBy         User?                                 @relation("CrossReferenceVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  rejectionReason    String?                               @db.Text // 驳回原因（REJECTED 时必填）
+  rejectedAt         DateTime? // 驳回时间
+  createdAt          DateTime                              @default(now())
+  updatedAt          DateTime                              @updatedAt
+  applications       PartNumberCrossReferenceApplication[] @relation("CrossRefApplicationCanonical")
 
   @@unique([sourcePartNumberId, targetPartNumberId, relationType])
   @@index([sourcePartNumberId])
   @@index([targetPartNumberId])
   @@index([relationType])
   @@index([verificationStatus])
+}
+
+// ========== 关系申请闭环（供应商候选 → 管理员审核 → 正式关系） ==========
+
+enum RelationApplicationStatus {
+  PENDING
+  NEEDS_INFO
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum InterchangeabilityLevel {
+  NONE
+  CONDITIONAL
+  DIRECT
+}
+
+// 设备适配候选申请。正式关系仍在 PartNumberEquipment；本表只保存申请、证据与审核轨迹。
+model PartNumberFitmentApplication {
+  id                      Int                            @id @default(autoincrement())
+  partNumberId            Int
+  partNumber              PartNumber                     @relation("FitmentApplicationPartNumber", fields: [partNumberId], references: [id], onDelete: Restrict)
+  supplierId              Int
+  supplier                Supplier                       @relation("FitmentApplicationSupplier", fields: [supplierId], references: [id], onDelete: Restrict)
+  submittedById           Int
+  submittedBy             User                           @relation("FitmentApplicationSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  equipmentModelId        Int?
+  equipmentModel          Equipment?                     @relation("FitmentApplicationEquipment", fields: [equipmentModelId], references: [id], onDelete: SetNull)
+  equipmentRequestId      Int?
+  equipmentRequest        EquipmentRequest?              @relation("FitmentApplicationEquipmentRequest", fields: [equipmentRequestId], references: [id], onDelete: SetNull)
+  equipmentNameSnapshot   String?
+  evidenceStatus          ModelEvidenceStatus            @default(NOT_EXPLICIT)
+  evidenceSummary         String?                        @db.Text
+  sourceReference         String?                        @db.Text
+  evidenceFiles           Json?
+  applicableConditions    String?                        @db.Text
+  status                  RelationApplicationStatus      @default(PENDING)
+  reviewReason            String?                        @db.Text
+  reviewedById            Int?
+  reviewedBy              User?                          @relation("FitmentApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt              DateTime?
+  submittedAt             DateTime                       @default(now())
+  updatedAt               DateTime                       @updatedAt
+  resubmissionCount       Int                            @default(0)
+  reviewHistory           Json?
+  canonicalFitmentId      Int?
+  canonicalFitment        PartNumberEquipment?           @relation("FitmentApplicationCanonical", fields: [canonicalFitmentId], references: [id], onDelete: SetNull)
+  supersedesApplicationId Int?
+  supersedesApplication   PartNumberFitmentApplication?  @relation("FitmentApplicationRevision", fields: [supersedesApplicationId], references: [id], onDelete: SetNull)
+  revisions               PartNumberFitmentApplication[] @relation("FitmentApplicationRevision")
+  revisionNumber          Int                            @default(1)
+  relationKey             String
+  dedupeKey               String
+
+  @@index([partNumberId, status])
+  @@index([supplierId, status])
+  @@index([status, submittedAt])
+  @@index([canonicalFitmentId])
+  @@index([relationKey])
+  @@index([dedupeKey])
+}
+
+// 件号交叉引用/替代候选申请。正式关系仍在 PartNumberCrossReference。
+model PartNumberCrossReferenceApplication {
+  id                          Int                                   @id @default(autoincrement())
+  sourcePartNumberId          Int
+  sourcePartNumber            PartNumber                            @relation("CrossRefApplicationSource", fields: [sourcePartNumberId], references: [id], onDelete: Restrict)
+  targetPartNumberId          Int
+  targetPartNumber            PartNumber                            @relation("CrossRefApplicationTarget", fields: [targetPartNumberId], references: [id], onDelete: Restrict)
+  relationType                PartNumberCrossReferenceType
+  supplierId                  Int
+  supplier                    Supplier                              @relation("CrossRefApplicationSupplier", fields: [supplierId], references: [id], onDelete: Restrict)
+  submittedById               Int
+  submittedBy                 User                                  @relation("CrossRefApplicationSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  confidence                  DataConfidence                        @default(MEDIUM)
+  evidenceSummary             String?                               @db.Text
+  sourceReference             String?                               @db.Text
+  evidenceFiles               Json?
+  applicableConditions        String?                               @db.Text
+  requestedInterchangeability InterchangeabilityLevel               @default(NONE)
+  status                      RelationApplicationStatus             @default(PENDING)
+  reviewReason                String?                               @db.Text
+  reviewedById                Int?
+  reviewedBy                  User?                                 @relation("CrossRefApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt                  DateTime?
+  submittedAt                 DateTime                              @default(now())
+  updatedAt                   DateTime                              @updatedAt
+  resubmissionCount           Int                                   @default(0)
+  reviewHistory               Json?
+  canonicalCrossReferenceId   Int?
+  canonicalCrossReference     PartNumberCrossReference?             @relation("CrossRefApplicationCanonical", fields: [canonicalCrossReferenceId], references: [id], onDelete: SetNull)
+  supersedesApplicationId     Int?
+  supersedesApplication       PartNumberCrossReferenceApplication?  @relation("CrossRefApplicationRevision", fields: [supersedesApplicationId], references: [id], onDelete: SetNull)
+  revisions                   PartNumberCrossReferenceApplication[] @relation("CrossRefApplicationRevision")
+  revisionNumber              Int                                   @default(1)
+  relationKey                 String
+  dedupeKey                   String
+
+  @@index([sourcePartNumberId, status])
+  @@index([targetPartNumberId, status])
+  @@index([supplierId, status])
+  @@index([status, submittedAt])
+  @@index([canonicalCrossReferenceId])
+  @@index([relationKey])
+  @@index([dedupeKey])
+}
+
+// ========== WP0-5 行为分析事实层 ==========
+// AnalyticsSession stores first-touch attribution for one 30-minute browser session.
+// No IP address or raw user-agent is stored.
+model AnalyticsSession {
+  id          String   @id
+  visitorId   String
+  userId      Int?
+  landingPath String
+  referrer    String?
+  source      String   @default("direct")
+  medium      String   @default("none")
+  campaign    String?
+  startedAt   DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  @@index([visitorId])
+  @@index([startedAt])
+  @@index([source, startedAt])
+}
+
+model AnalyticsEvent {
+  id          BigInt   @id @default(autoincrement())
+  eventType   String
+  visitorId   String?
+  sessionId   String?
+  userId      Int?
+  path        String
+  entityType  String?
+  entityId    Int?
+  searchQuery String?
+  resultCount Int?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@index([eventType, createdAt])
+  @@index([visitorId, createdAt])
+  @@index([sessionId, createdAt])
+  @@index([userId, createdAt])
+  @@index([entityType, entityId, createdAt])
+}
+
+// ============================================================================
+// KPY-V2-S1-01 合成隔离首切片：四组加法型逻辑存储
+// 仅在隔离库 kpy_s1_iso 执行迁移；不修改任何既有业务表字段、唯一键或 G 谓词。
+// 1) S1FactVersion  事实版本（含证据依赖、五态、撤销/替代历史）
+// 2) S1PublicProjection 已核准值投影（逐场景、逐字段、绑定依赖指纹）
+// 3) S1Task         受控本地任务（operation_id 幂等）
+// 4) S1TaskRow      行级回执（与写入同事务）
+// ============================================================================
+
+model S1FactVersion {
+  id                      Int       @id @default(autoincrement())
+  factId                  String
+  version                 Int
+  subjectType             String    @default("PART_NUMBER")
+  subjectRef              String
+  brandId                 Int?
+  factType                String
+  valueJson               Json
+  scope                   String    @default("UNKNOWN")
+  evidenceRefs            Json
+  autoCheckStatus         String    @default("NOT_APPLICABLE")
+  batchConfirmStatus      String    @default("PENDING")
+  exceptionReviewStatus   String    @default("NOT_REQUIRED")
+  factVerificationStatus  String    @default("UNVERIFIED")
+  publicEligibilityStatus String    @default("NOT_ELIGIBLE")
+  actor                   String
+  confirmedAt             DateTime?
+  active                  Boolean   @default(true)
+  revokedAt               DateTime?
+  revokedReason           String?
+  supersededByVersion     Int?
+  dependenciesJson        Json?
+  createdAt               DateTime  @default(now())
+
+  @@unique([factId, version])
+  @@index([subjectType, subjectRef])
+  @@index([factType, active])
+  @@map("s1_fact_version")
+}
+
+model S1PublicProjection {
+  id                Int        @id @default(autoincrement())
+  scene             String
+  entityType        String     @default("PART_NUMBER")
+  entityId          Int
+  revision          Int
+  fieldsJson        Json
+  dependenciesJson  Json
+  sourceFingerprint String
+  policyVersion     String
+  actor             String
+  active            Boolean    @default(true)
+  invalidatedReason String?
+  invalidatedAt     DateTime?
+  createdAt         DateTime   @default(now())
+
+  partNumber PartNumber? @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@unique([scene, entityType, entityId, revision])
+  @@index([scene, active])
+  @@index([entityId])
+  @@map("s1_public_projection")
+}
+
+model S1Task {
+  id            Int         @id @default(autoincrement())
+  operationId   String
+  actor         String
+  scope         String
+  intent        String
+  mode          String      @default("APPLY")
+  inputHash     String
+  policyVersion String
+  previewDigest String?
+  status        String      @default("RECEIVED")
+  createdAt     DateTime    @default(now())
+  authorizedAt  DateTime?
+  completedAt   DateTime?
+  // KPY-V2-S1-TASK-CONTRACT-01-IMPL-B：可靠任务契约三列（0011 迁移新增，nullable 无默认值）。
+  contractJson  Json?
+  controlJson   Json?
+  rows          S1TaskRow[]
+
+  @@unique([actor, operationId])
+  @@index([status])
+  @@map("s1_task")
+}
+
+model S1TaskRow {
+  id               Int       @id @default(autoincrement())
+  taskId           Int
+  rowId            String
+  groupId          String?
+  expectedRevision Int?
+  result           String
+  targetId         Int?
+  targetRevision   Int?
+  reasonCode       String?
+  completedAt      DateTime?
+  // KPY-V2-S1-TASK-CONTRACT-01-IMPL-B：不可变行计划（0011 迁移新增，nullable 无默认值）。
+  planJson         Json?
+  task             S1Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, rowId])
+  @@index([taskId])
+  @@map("s1_task_row")
+}
+
+// ========== R04 批量导入受控预览批次 ==========
+model BulkImportBatch {
+  id        Int      @id @default(autoincrement())
+  token     String   @unique
+  kind      String   // PART_NUMBER | PRODUCT | RFQ | QUOTE
+  actorId   Int
+  scopeId   Int?     // supplierId / buyerCompanyId 等业务归属
+  summary   Json
+  payload   Json
+  status    String   @default("PREVIEWED") // PREVIEWED / CONFIRMED / CANCELLED
+  createdAt DateTime @default(now())
+  confirmedAt DateTime?
+
+  @@index([kind, actorId, createdAt])
+}
+
+// ========== R04 商品导入未匹配件号（不生成公共可信事实） ==========
+model ProductImportRaw {
+  id             Int      @id @default(autoincrement())
+  supplierId     Int
+  rawPartNumber  String
+  rowData        Json
+  status         String   @default("PENDING_MATCH")
+  createdAt      DateTime @default(now())
+
+  @@index([supplierId, status])
 }

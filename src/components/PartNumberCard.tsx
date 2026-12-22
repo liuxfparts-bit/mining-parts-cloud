@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Badge } from "./ui/badge";
+import StatusBadge from "./StatusBadge";
 
 interface PartNumberCardProps {
   slug: string;
@@ -10,6 +11,7 @@ interface PartNumberCardProps {
   equipmentModel?: string | null;
   supplierCount: number;
   minPrice?: number | null;
+  verificationStatus?: string | null;
 }
 
 export default function PartNumberCard({
@@ -21,6 +23,7 @@ export default function PartNumberCard({
   equipmentModel,
   supplierCount,
   minPrice,
+  verificationStatus,
 }: PartNumberCardProps) {
   return (
     <div className="bg-white border border-line rounded-lg p-5 hover:shadow-md transition-shadow">
@@ -35,6 +38,9 @@ export default function PartNumberCard({
         {brandName && <Badge>{brandName}</Badge>}
         {equipmentModel && (
           <Badge variant="outline">{equipmentModel}</Badge>
+        )}
+        {verificationStatus && verificationStatus !== "VERIFIED" && (
+          <StatusBadge domain="publicPartNumberVerification" value={verificationStatus} />
         )}
       </div>
       <div className="flex items-center justify-between mt-4">

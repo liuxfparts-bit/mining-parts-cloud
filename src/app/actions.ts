@@ -5,7 +5,11 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { requireVerifiedBuyer } from "@/lib/buyer-company";
-import { findTrustedSupplierIdsForPartNumber } from "@/lib/supplier-capability";
+import { resolveTrustedPartNumberId } from "@/lib/supplier-capability";
+import { genInviteToken } from "@/lib/rfq-invitation";
+import { resolveRfqTarget } from "@/lib/rfq-target";
+import { writeBusinessEvent } from "@/lib/analytics";
+import { splitStoredUploadUrls, uploadPrincipal, uploadUrlsBelongToPrincipal } from "@/lib/upload-policy";
 
 export async function createRFQ(prevState: { error?: string; success?: boolean }, formData: FormData) {
   // 服务端身份校验：必须登录，归属写入当前登录用户（禁止前端传 buyerId/userId）
@@ -15,16 +19,55 @@ export async function createRFQ(prevState: { error?: string; success?: boolean }
   }
   const sessionUser = await prisma.user.findUnique({
     where: { email: String((session.user as any).email).toLowerCase() },
-    select: { id: true, role: true, buyerCompanyId: true },
+    select: { id: true, role: true, status: true, buyerCompanyId: true },
   });
   if (!sessionUser) {
     return { error: "登录已失效，请重新登录后再发布询价" };
   }
-  // 采购商企业认证门槛：BUYER 必须企业认证通过才可发布 RFQ（SUPPLIER/ADMIN 不拦截）
+  // 禁用账号不得沿用旧会话创建生产经营数据（R04）。
+  if (sessionUser.status !== "ACTIVE") {
+    return { error: "账号当前不可用，请联系平台管理员" };
+  }
+  // RFQ is a buyer-side business action. Supplier/admin sessions must not create
+  // buyer-owned RFQs through this endpoint.
+  if (sessionUser.role !== "BUYER") {
+    return { error: "仅采购商账号可发布询价" };
+  }
   const gate = await requireVerifiedBuyer(sessionUser.id);
-  if (!gate.allowed) {
+  if (!gate.allowed || !gate.company) {
     return { error: gate.reason || "企业认证未通过，无法发布询价" };
   }
+
+  const visibility = String(formData.get("visibility") || "PUBLIC");
+  if (!["PUBLIC", "MATCHED_SUPPLIERS", "PRIVATE"].includes(visibility)) {
+    return { error: "询价可见范围无效" };
+  }
+
+  // Targeted RFQ: the URL only supplies navigation context. Re-query public
+  // eligibility and supplier/product ownership before writing anything.
+  const targetSupplierSlug = String(formData.get("targetSupplier") || "").trim();
+  const targetProductId = Number.parseInt(String(formData.get("targetProduct") || ""), 10);
+  const targetResolution =
+    targetSupplierSlug || (Number.isInteger(targetProductId) && targetProductId > 0)
+      ? await resolveRfqTarget({ supplierSlug: targetSupplierSlug, productId: targetProductId })
+      : ({ ok: true, target: null } as const);
+  if (!targetResolution.ok) {
+    return { error: `定向询价上下文无效：${targetResolution.error}` };
+  }
+  const target = targetResolution.target;
+
+  const postedTargetPart = String(formData.get("targetPartNumber") || "").trim();
+  if (
+    target?.product &&
+    postedTargetPart &&
+    postedTargetPart.toUpperCase() !== target.product.partNumber.number.toUpperCase()
+  ) {
+    return { error: "定向询价上下文中的件号与公开产品记录不一致" };
+  }
+
+  // A targeted RFQ is always MATCHED_SUPPLIERS. PRIVATE never grants a supplier
+  // access, so it must not be used as a substitute for a real targeted RFQ.
+  const effectiveVisibility = target ? "MATCHED_SUPPLIERS" : visibility;
 
   const title = String(formData.get("title") || "");
   const deliveryDateStr = String(formData.get("deliveryDate") || "");
@@ -52,6 +95,12 @@ export async function createRFQ(prevState: { error?: string; success?: boolean }
     items = [];
   }
 
+  const uploadPrincipalId = uploadPrincipal("BUYER", gate.company.id);
+  items = items.map((it) => ({ ...it, images: splitStoredUploadUrls(it.images) }));
+  if (items.some((it) => !uploadUrlsBelongToPrincipal(it.images || [], "rfq-image", uploadPrincipalId))) {
+    return { error: "询价图片不属于当前采购企业或上传用途无效" };
+  }
+
   // 过滤无效明细：必须有配件名称或件号，且数量 > 0
   const validItems = items
     .map((it, idx) => ({ ...it, idx }))
@@ -67,9 +116,20 @@ export async function createRFQ(prevState: { error?: string; success?: boolean }
     return { error: "请填写询价标题、至少一条有效采购明细和联系人信息" };
   }
 
+  // The first item of a product-level targeted RFQ is pinned to the real public
+  // product record. Client edits cannot substitute another part number.
+  if (target?.product) {
+    validItems[0] = {
+      ...validItems[0],
+      productName: target.product.name,
+      partNumber: target.product.partNumber.number,
+      brandName: target.product.partNumber.brandName || validItems[0].brandName || "",
+    };
+  }
+
   try {
-    // 逐条匹配件号 → 合并匹配到的供应商
-    const matchedSupplierIds: number[] = [];
+    // Resolve trusted part-number links only. Supplier recommendations must not
+    // become RFQ authorization implicitly; MATCHED_SUPPLIERS starts with no grants.
     const itemDatas: {
       seq: number;
       brandId: number | null;
@@ -88,9 +148,7 @@ export async function createRFQ(prevState: { error?: string; success?: boolean }
       let partNumberId: number | null = null;
       const pn = String(it.partNumber || "").trim();
       if (pn) {
-        const capability = await findTrustedSupplierIdsForPartNumber(pn);
-        partNumberId = capability.partNumberId;
-        matchedSupplierIds.push(...capability.supplierIds);
+        partNumberId = await resolveTrustedPartNumberId(pn);
       }
       itemDatas.push({
         seq: validItems.indexOf(it) + 1,
@@ -107,9 +165,9 @@ export async function createRFQ(prevState: { error?: string; success?: boolean }
       });
     }
 
-    const uniqueMatched = Array.from(new Set(matchedSupplierIds));
     const first = itemDatas[0];
 
+    let createdRfqId: number | null = null;
     await prisma.$transaction(async (tx) => {
       // 生成 rfqNo：RFQ-YYYYMMDD-当天序号
       const now = new Date();
@@ -143,25 +201,76 @@ export async function createRFQ(prevState: { error?: string; success?: boolean }
           contactPhone,
           contactEmail: contactEmail || null,
           whatsapp: whatsapp || null,
-          matchedSuppliers: uniqueMatched.length > 0 ? JSON.stringify(uniqueMatched) : null,
+          visibility: effectiveVisibility,
+          // Trust Kernel: authenticated, verified-buyer production submissions are real business events.
+          businessAuthenticity: "REAL",
+          matchedSuppliers: target
+            ? JSON.stringify([target.supplier.id])
+            : effectiveVisibility === "MATCHED_SUPPLIERS"
+              ? "[]"
+              : null,
         },
       });
+
+      createdRfqId = rfq.id;
 
       for (const it of itemDatas) {
         await tx.rFQItem.create({
           data: { ...it, rfqId: rfq.id },
         });
       }
+
+      if (target) {
+        const invitation = await tx.rFQInvitation.create({
+          data: {
+            rfqId: rfq.id,
+            supplierId: target.supplier.id,
+            token: genInviteToken(),
+            businessAuthenticity: "REAL",
+          },
+        });
+        const supplierUser = await tx.user.findFirst({
+          where: { supplierId: target.supplier.id, status: { not: "DISABLED" } },
+          select: { id: true },
+          orderBy: { id: "asc" },
+        });
+        if (supplierUser) {
+          await tx.notification.create({
+            data: {
+              userId: supplierUser.id,
+              type: "RFQ_INVITATION",
+              title: "您收到一条定向询价",
+              content: `采购方定向邀请您对「${rfq.title}」（${rfq.rfqNo}）报价`,
+              link: `/supplier/invitations?highlight=${invitation.id}`,
+            },
+          });
+        }
+      }
     });
+    if (createdRfqId) {
+      await writeBusinessEvent({
+        eventType: "RFQ_CREATE",
+        path: "/rfq/create",
+        userId: sessionUser.id,
+        entityType: "RFQ",
+        entityId: createdRfqId,
+        metadata: {
+          visibility: effectiveVisibility,
+          itemCount: itemDatas.length,
+          targetSupplierId: target?.supplier.id || null,
+          targetProductId: target?.product?.id || null,
+        },
+      });
+    }
   } catch (e) {
-    console.error("createRFQ error:", e);
+    // 只记录固定原因码：异常对象可能包含 Prisma 参数（联系人、明细原文）。
+    console.error("createRFQ failed", { code: "RFQ_CREATE_FAILED" });
     return { error: "提交失败，请重试" };
   }
 
   revalidatePath("/rfq");
   revalidatePath("/rfqs");
+  revalidatePath("/supplier/invitations");
   // 发布成功后按角色回到各自询价管理页（采购商 → 后台"我的询价"，不再跳到前台公共页）
-  if (sessionUser.role === "ADMIN") redirect("/admin/rfqs");
-  if (sessionUser.role === "SUPPLIER") redirect("/supplier/rfqs");
   redirect("/dashboard/rfqs");
 }

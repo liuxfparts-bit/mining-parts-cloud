@@ -5,7 +5,7 @@ import Link from "next/link";
 import { signOut } from "next-auth/react";
 import {
   LayoutDashboard, Building2, Tags, Wrench, Package, Hash,
-  FileText, MessageSquare, Search, Crown, Megaphone, Menu, X, ShieldCheck, GitBranch,
+  FileText, MessageSquare, Search, Crown, Megaphone, Menu, X, ShieldCheck, GitBranch, BarChart3, GitPullRequest,
 } from "lucide-react";
 
 const menuSections = [
@@ -28,6 +28,7 @@ const menuSections = [
       { href: "/admin/products", label: "配件/产品", icon: Package },
       { href: "/admin/part-numbers", label: "件号", icon: Hash },
       { href: "/admin/part-numbers/cross-references", label: "件号交叉引用", icon: GitBranch },
+      { href: "/admin/relation-applications", label: "关系申请审核", icon: GitPullRequest },
     ],
   },
   {
@@ -38,8 +39,19 @@ const menuSections = [
     ],
   },
   {
+    title: "安全",
+    items: [
+      { href: "/admin/users", label: "用户与管理员", icon: ShieldCheck },
+      { href: "/admin/security-audit", label: "安全审计", icon: ShieldCheck },
+    ],
+  },
+  {
     title: "运营",
     items: [
+      { href: "/admin/queue", label: "待办队列", icon: FileText },
+      { href: "/admin/quality", label: "数据质量看板", icon: BarChart3 },
+      { href: "/admin/audit", label: "审计联合检索", icon: ShieldCheck },
+      { href: "/admin/analytics", label: "行为分析", icon: BarChart3 },
       { href: "/admin/seo", label: "SEO", icon: Search },
       { href: "/admin/members", label: "会员", icon: Crown },
       { href: "/admin/ads", label: "广告", icon: Megaphone },
@@ -50,9 +62,11 @@ const menuSections = [
 
 export default function AdminShell({
   userName,
+  pendingProductCount = 0,
   children,
 }: {
   userName?: string | null;
+  pendingProductCount?: number;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -77,6 +91,11 @@ export default function AdminShell({
               >
                 <item.icon size={15} />
                 {item.label}
+                {item.href === "/admin/products" && pendingProductCount > 0 && (
+                  <span className="ml-auto rounded-full bg-amber-400 text-[10px] leading-4 text-black px-1.5">
+                    {pendingProductCount}
+                  </span>
+                )}
               </Link>
             ))}
           </div>

@@ -6,15 +6,10 @@ import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import { getCompanyUserIds } from "@/lib/buyer-company";
 import Pagination from "@/components/Pagination";
+import StatusBadge from "@/components/StatusBadge";
+import { statusLabel } from "@/lib/status-labels";
 
-const statusMap: Record<string, { label: string; cls: string }> = {
-  PENDING_VIEW: { label: "待查看", cls: "bg-blue-50 text-blue-700" },
-  VIEWED: { label: "已查看", cls: "bg-indigo-50 text-indigo-700" },
-  ACCEPTED: { label: "已接受", cls: "bg-green-50 text-green-700" },
-  QUOTED: { label: "已报价", cls: "bg-green-50 text-green-700" },
-  REJECTED: { label: "已拒绝", cls: "bg-red-50 text-red-600" },
-  EXPIRED: { label: "已过期", cls: "bg-gray-100 text-gray-500" },
-};
+const INVITATION_OPTIONS = ["PENDING_VIEW", "VIEWED", "ACCEPTED", "QUOTED", "REJECTED", "EXPIRED"] as const;
 
 export default async function BuyerRfqInvitations({
   searchParams,
@@ -106,9 +101,9 @@ export default async function BuyerRfqInvitations({
         />
         <select name="status" defaultValue={status} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white">
           <option value="ALL">全部状态</option>
-          {Object.entries(statusMap).map(([v, s]) => (
+          {INVITATION_OPTIONS.map((v) => (
             <option key={v} value={v}>
-              {s.label}
+              {statusLabel("invitationStatus", v)}
             </option>
           ))}
         </select>
@@ -146,7 +141,6 @@ export default async function BuyerRfqInvitations({
                 </thead>
                 <tbody>
                   {invitations.map((inv) => {
-                    const st = statusMap[inv.status] || { label: inv.status, cls: "bg-gray-100 text-gray-600" };
                     const supplierName = inv.supplier?.name || inv.externalCompanyName || "外部供应商";
                     return (
                       <tr key={inv.id} className="border-t border-slate-100 hover:bg-slate-50/60">
@@ -172,7 +166,7 @@ export default async function BuyerRfqInvitations({
                           {inv.viewedAt ? new Date(inv.viewedAt).toLocaleString("zh-CN") : "-"}
                         </td>
                         <td className="px-4 py-2.5">
-                          <span className={`text-[11px] px-2 py-0.5 rounded ${st.cls}`}>{st.label}</span>
+                          <StatusBadge domain="invitationStatus" value={inv.status} />
                           {inv.status === "REJECTED" && inv.rejectReason && (
                             <div className="text-[11px] text-slate-400 mt-0.5 max-w-[140px] truncate" title={inv.rejectReason}>
                               {inv.rejectReason}
@@ -195,7 +189,6 @@ export default async function BuyerRfqInvitations({
           {/* 手机卡片 */}
           <div className="md:hidden space-y-3">
             {invitations.map((inv) => {
-              const st = statusMap[inv.status] || { label: inv.status, cls: "bg-gray-100 text-gray-600" };
               const supplierName = inv.supplier?.name || inv.externalCompanyName || "外部供应商";
               return (
                 <div key={inv.id} className="bg-white rounded-xl border border-slate-200/80 shadow-sm p-4">
@@ -206,7 +199,7 @@ export default async function BuyerRfqInvitations({
                         {inv.rfq?.rfqNo || `#${inv.rfqId}`}
                       </div>
                     </div>
-                    <span className={`shrink-0 text-[11px] px-2 py-0.5 rounded ${st.cls}`}>{st.label}</span>
+                    <StatusBadge domain="invitationStatus" value={inv.status} className="shrink-0" />
                   </div>
                   <div className="mt-2 text-sm text-slate-600">供应商：{supplierName}</div>
                   <div className="mt-1 text-xs text-slate-400">

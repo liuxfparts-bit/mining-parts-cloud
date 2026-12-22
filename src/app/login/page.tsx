@@ -21,7 +21,7 @@ export default async function LoginPage({
       });
     } catch (error) {
       if (error instanceof AuthError) {
-        redirect("/login?error=1");
+        redirect(inviteToken ? `/login?error=1&token=${encodeURIComponent(inviteToken)}` : "/login?error=1");
       }
       throw error;
     }
@@ -31,7 +31,7 @@ export default async function LoginPage({
     const u = await prisma.user.findFirst({
       where: { email: { equals: email, mode: "insensitive" } },
     });
-    if (!u) redirect("/login?error=1");
+    if (!u) redirect(inviteToken ? `/login?error=1&token=${encodeURIComponent(inviteToken)}` : "/login?error=1");
 
     // 外部邀请绑定：登录后自动关联当前 RFQInvitation 并跳转报价页
     if (inviteToken) {
@@ -51,6 +51,7 @@ export default async function LoginPage({
   if (session?.user) {
     const role = (session.user as any).role;
     if (role === "ADMIN") redirect("/admin");
+    if (role === "SUPPLIER") redirect("/supplier");
     redirect("/dashboard");
   }
 

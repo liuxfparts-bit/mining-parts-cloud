@@ -1,25 +1,30 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { requireSupplierWriteAccess } from "@/lib/supplier-write-access";
+import { SUPPLIER_SELECTABLE_PN_WHERE } from "@/lib/part-number";
 
 async function getMySupplierId() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
-  const user = await prisma.user.findUnique({ where: { email: (session.user as any).email } });
-  if (!user?.supplierId) redirect("/supplier");
-  return user.supplierId;
+  const access = await requireSupplierWriteAccess("BUSINESS");
+  return access.supplierId;
 }
 
 export async function createProduct(formData: FormData) {
   const supplierId = await getMySupplierId();
   const partNumberId = parseInt(formData.get("partNumberId") as string);
+  if (!partNumberId) throw new Error("未选件号");
+  const partNumber = await prisma.partNumber.findFirst({
+    where: { id: partNumberId, ...SUPPLIER_SELECTABLE_PN_WHERE },
+    select: { id: true },
+  });
+  if (!partNumber) throw new Error("件号不存在或不可选择");
   const name = (formData.get("name") as string).trim();
   const price = parseFloat(formData.get("price") as string) || null;
   await prisma.product.create({
-    data: { name, partNumberId, supplierId, price, status: "PENDING", images: (formData.get("imageUrl") as string) || "" },
+    // D14: the legacy creation path must also start at DRAFT / UNVERIFIED.
+    data: { name, partNumberId, supplierId, price, status: "DRAFT", verificationStatus: "UNVERIFIED", images: (formData.get("imageUrl") as string) || "" },
   });
   revalidatePath("/supplier/products");
   redirect("/supplier/products");

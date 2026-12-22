@@ -1,3 +1,4 @@
+import { PUBLIC_EQUIPMENT_PART_WHERE } from "@/lib/part-number";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import Pagination from "@/components/Pagination";
@@ -5,6 +6,7 @@ import EquipmentCard from "@/components/EquipmentCard";
 import { Search } from "lucide-react";
 import type { Metadata } from "next";
 import { PUBLIC_PRODUCT_WHERE_NESTED } from "@/lib/public-product";
+import { resolveEquipmentImageSrc } from "@/lib/public-media";
 
 export const dynamic = "force-dynamic";
 
@@ -51,9 +53,9 @@ export default async function EquipmentPage({
       include: {
         brand: true,
         // V3.1: Part Number Source of Truth = PartNumberEquipment（非 legacy equipmentId）
-        // 过滤 publishStatus=READY；@@unique([partNumberId, equipmentModelId]) 保证 relation count == distinct PN
+        // 过滤公开件号与已验证、启用设备关系；@@unique([partNumberId, equipmentModelId]) 保证 relation count == distinct PN
         partNumberRelations: {
-          where: { partNumber: { publishStatus: "READY" } },
+          where: PUBLIC_EQUIPMENT_PART_WHERE,
           select: {
             equipmentModelId: true,
             partNumber: {
@@ -179,7 +181,7 @@ export default async function EquipmentPage({
                 description={e.name}
                 partCount={partCount}
                 supplierCount={supplierCount}
-                imageUrl={e.imageUrl}
+                imageUrl={resolveEquipmentImageSrc(e.imageUrl)}
               />
             );
           })}

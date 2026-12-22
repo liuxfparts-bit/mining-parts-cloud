@@ -1,5 +1,6 @@
 import { prisma } from "./db";
-import { normalizePartNumber, PUBLIC_PN_WHERE } from "./part-number";
+import { normalizePartNumber, PUBLIC_PN_WHERE, PUBLIC_FITMENT_WHERE, PUBLIC_EQUIPMENT_PART_WHERE } from "./part-number";
+import { PUBLIC_PRODUCT_WHERE_NESTED, PUBLIC_SUPPLIER_WHERE } from "./public-product";
 
 /**
  * 全局搜索：件号 / 设备型号 / 品牌 / 供应商 / 产品名
@@ -23,11 +24,11 @@ export async function searchAll(q: string) {
           { category: { contains: keyword } },
           { brand: { name: { contains: keyword } } },
           { brand: { nameEn: { contains: keyword } } },
-          { equipmentRelations: { some: { equipmentModel: { model: { contains: keyword } } } } },
-          { equipmentRelations: { some: { equipmentModel: { name: { contains: keyword } } } } },
+          { equipmentRelations: { some: { AND: [PUBLIC_FITMENT_WHERE, { equipmentModel: { model: { contains: keyword } } }] } } },
+          { equipmentRelations: { some: { AND: [PUBLIC_FITMENT_WHERE, { equipmentModel: { name: { contains: keyword } } }] } } },
         ],
       },
-      include: { brand: true, equipmentRelations: { include: { equipmentModel: { include: { brand: true } } } }, products: { include: { supplier: true } } },
+      include: { brand: true, equipmentRelations: { where: PUBLIC_FITMENT_WHERE, include: { equipmentModel: { include: { brand: true } } } }, products: { where: PUBLIC_PRODUCT_WHERE_NESTED, include: { supplier: true } } },
       take: 15,
     }),
     prisma.equipment.findMany({
@@ -40,7 +41,7 @@ export async function searchAll(q: string) {
           { brand: { name: { contains: keyword } } },
         ],
       },
-      include: { brand: true, _count: { select: { partNumberRelations: true } } },
+      include: { brand: true, _count: { select: { partNumberRelations: { where: PUBLIC_EQUIPMENT_PART_WHERE } } } },
       take: 10,
     }),
     prisma.brand.findMany({
@@ -49,8 +50,7 @@ export async function searchAll(q: string) {
     }),
     prisma.supplier.findMany({
       where: {
-        verifiedStatus: "VERIFIED",
-        users: { none: { status: "DISABLED" } },
+        ...PUBLIC_SUPPLIER_WHERE,
         OR: [
           { name: { contains: keyword } },
           { shortName: { contains: keyword } },
@@ -82,7 +82,7 @@ export async function searchByPartNumber(q: string) {
         ...(normalized ? [{ normalizedPartNumber: { contains: normalized } }] : []),
       ],
     },
-    include: { brand: true, equipmentRelations: { include: { equipmentModel: { include: { brand: true } } } }, products: { include: { supplier: true } } },
+    include: { brand: true, equipmentRelations: { where: PUBLIC_FITMENT_WHERE, include: { equipmentModel: { include: { brand: true } } } }, products: { where: PUBLIC_PRODUCT_WHERE_NESTED, include: { supplier: true } } },
     take: 20,
   });
 

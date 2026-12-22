@@ -4,9 +4,11 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { INV_STATUS_CN } from "@/lib/rfq-invitation";
+import StatusBadge from "@/components/StatusBadge";
 import RespondClient from "./RespondClient";
 import { acceptInvitationAction } from "./actions";
+import { SUPPLIER_BUYER_CONTACT_DISCLOSURE_APPROVED } from "@/lib/rfq-dto";
+import { OPERATING_AUTHENTICITY_WHERE } from "@/lib/rfq-operating";
 
 const PAGE_SIZE = 20;
 
@@ -30,7 +32,9 @@ export default async function SupplierInvitationsPage({
     ? parseInt(searchParams.pageSize || "20")
     : 20;
 
-  const where = { supplierId };
+  // C-F02：只展示正式经营（REAL）询价的邀请；TEST/UNKNOWN 保留在管理员审计入口，
+  // 不进入供应商经营列表。计数与列表使用同一 where，避免"总数与列表不一致"。
+  const where = { supplierId, rfq: { ...OPERATING_AUTHENTICITY_WHERE } };
   const total = await prisma.rFQInvitation.count({ where });
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const cur = Math.min(page, totalPages);
@@ -76,7 +80,7 @@ export default async function SupplierInvitationsPage({
       ) : (
         <div className="space-y-4">
           {invitations.map((inv) => {
-            const buyer = inv.rfq.contactName || "-";
+            const buyer = SUPPLIER_BUYER_CONTACT_DISCLOSURE_APPROVED ? (inv.rfq.contactName || "-") : null;
             const isRejected = inv.status === "REJECTED";
             const isQuoted = inv.status === "QUOTED";
             return (
@@ -102,17 +106,21 @@ export default async function SupplierInvitationsPage({
                             : "bg-gray-100 text-gray-600"
                         }`}
                       >
-                        {INV_STATUS_CN[inv.status] || inv.status}
+                        <StatusBadge domain="invitationStatus" value={inv.status} />
                       </span>
                       {inv.reminderCount > 1 && (
                         <span className="text-xs text-orange-600">已提醒 {inv.reminderCount} 次</span>
                       )}
                     </div>
                     <h2 className="font-bold mt-1">{inv.rfq.title}</h2>
-                    <div className="text-sm text-gray-500 mt-1">
-                      采购方：{buyer}
-                      {inv.rfq.contactPhone ? ` · ${inv.rfq.contactPhone}` : ""}
-                    </div>
+                    {buyer && (
+                      <div className="text-sm text-gray-500 mt-1">
+                        采购方：{buyer}
+                        {SUPPLIER_BUYER_CONTACT_DISCLOSURE_APPROVED && inv.rfq.contactPhone
+                          ? ` · ${inv.rfq.contactPhone}`
+                          : ""}
+                      </div>
+                    )}
                     <div className="text-xs text-gray-400 mt-0.5">
                       {inv.rfq._count.items} 个采购项目 · 当前报价 {inv.rfq._count.quotes} 家 · 邀请时间{" "}
                       {inv.invitedAt.toLocaleString("zh-CN")}

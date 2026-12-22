@@ -4,12 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-
-const STATUS: Record<string, { text: string; cls: string }> = {
-  PENDING: { text: "待审核", cls: "bg-yellow-100 text-yellow-700" },
-  APPROVED: { text: "审核通过", cls: "bg-green-100 text-green-700" },
-  REJECTED: { text: "已驳回", cls: "bg-red-100 text-red-700" },
-};
+import StatusBadge from "@/components/StatusBadge";
 
 export default async function MyRequests({ searchParams }: { searchParams: { err?: string } }) {
   const s = await auth();
@@ -32,13 +27,13 @@ export default async function MyRequests({ searchParams }: { searchParams: { err
       {list.length === 0 ? (
         <div className="bg-white border rounded-lg p-12 text-center text-gray-500">暂无申请</div>
       ) : (
+        <div className="overflow-x-auto">
         <table className="w-full bg-white border rounded-lg text-sm">
           <thead className="bg-gray-50">
             <tr><th className="p-2 text-left">件号</th><th className="p-2 text-left">名称</th><th className="p-2 text-left">品牌</th><th className="p-2 text-left">设备</th><th className="p-2 text-left">分类</th><th className="p-2 text-left">状态</th><th className="p-2 text-left">审核意见</th><th className="p-2 text-left">时间</th><th className="p-2 text-left">操作</th></tr>
           </thead>
           <tbody>
             {list.map((r) => {
-              const st = STATUS[r.status] || { text: r.status, cls: "" };
               return (
                 <tr key={r.id} className="border-b">
                   <td className="p-2 font-mono">{r.partNumber}</td>
@@ -46,7 +41,7 @@ export default async function MyRequests({ searchParams }: { searchParams: { err
                   <td className="p-2">{r.brandName || "-"}</td>
                   <td className="p-2">{r.equipmentModel || "-"}</td>
                   <td className="p-2">{r.category?.name || "-"}</td>
-                  <td className="p-2"><span className={`text-xs px-2 py-1 rounded ${st.cls}`}>{st.text}</span></td>
+                  <td className="p-2"><StatusBadge domain="partNumberRequestStatus" value={r.status} showRawValue /></td>
                   <td className="p-2 text-xs text-red-600">{r.status === "REJECTED" ? (r.reviewReason || "-") : "-"}</td>
                   <td className="p-2">{r.createdAt.toLocaleDateString()}</td>
                   <td className="p-2">
@@ -62,6 +57,7 @@ export default async function MyRequests({ searchParams }: { searchParams: { err
             })}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   );

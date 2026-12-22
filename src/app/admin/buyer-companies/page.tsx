@@ -3,7 +3,8 @@ export const dynamic = "force-dynamic";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
-import { BUYER_VERIFY_STATUS_CN, BUYER_LEVEL_CN, BUYER_LEVEL_BADGE } from "@/lib/buyer-company";
+import { BUYER_LEVEL_CN, BUYER_LEVEL_BADGE } from "@/lib/buyer-company";
+import { statusLabel } from "@/lib/status-labels";
 
 export default async function AdminBuyerCompaniesPage({
   searchParams,
@@ -108,7 +109,7 @@ export default async function AdminBuyerCompaniesPage({
                     </td>
                     <td className="p-3">
                       <span className={`text-[11px] px-2 py-0.5 rounded ${statusCls[c.verifiedStatus]}`}>
-                        {BUYER_VERIFY_STATUS_CN[c.verifiedStatus]}
+                        {statusLabel("buyerVerification", c.verifiedStatus)}
                       </span>
                     </td>
                     <td className="p-3 text-slate-500 whitespace-nowrap">

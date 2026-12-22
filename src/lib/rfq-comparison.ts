@@ -10,9 +10,17 @@ import type { PartNumber, Quote, QuoteItem, RFQItem, Supplier } from "@prisma/cl
 export type ComparisonQuote = Quote & { supplier: Supplier; items: QuoteItem[] };
 export type ComparisonItem = RFQItem & { partNumber?: PartNumber | null };
 
+/** 撤回报价与已驳回报价不再构成有效报价，不参与计数、排名或明细分项展示。 */
+const INACTIVE_QUOTE_STATUSES = new Set(["WITHDRAWN", "REJECTED"]);
+
+function isActiveQuote(quote: ComparisonQuote): boolean {
+  return !INACTIVE_QUOTE_STATUSES.has(quote.status);
+}
+
 /** 供应商列组：有效报价的供应商（有 QuoteItem 单价或旧结构总价） */
 export function buildSupplierColumns(quotes: ComparisonQuote[]): { quoteId: number; name: string }[] {
   return quotes
+    .filter((q) => isActiveQuote(q))
     .filter((q) => q.items.some((x) => x.unitPrice != null) || q.unitPrice != null)
     .map((q) => ({ quoteId: q.id, name: q.supplier.shortName || q.supplier.name || "供应商" }));
 }
@@ -27,7 +35,7 @@ export function buildQuoteMatrix(
     const row: Record<number, QuoteItem | null> = {};
     for (const q of quotes) {
       const qi = q.items.find((x) => x.rfqItemId === item.id);
-      row[q.id] = qi && qi.unitPrice != null ? qi : null;
+      row[q.id] = isActiveQuote(q) && qi && qi.unitPrice != null ? qi : null;
     }
     matrix[item.id] = row;
   }
@@ -48,6 +56,7 @@ export function buildItemRanks(
   for (const item of items) {
     const cells: { qId: number; price: number; currency: string }[] = [];
     for (const q of quotes) {
+      if (!isActiveQuote(q)) continue;
       const qi = q.items.find((x) => x.rfqItemId === item.id);
       if (qi?.unitPrice != null) cells.push({ qId: q.id, price: qi.unitPrice, currency: qi.currency || "CNY" });
     }
@@ -69,7 +78,164 @@ export function buildItemRanks(
   return itemRanks;
 }
 
-/** 有效报价供应商数量（有 QuoteItem 单价或旧结构总价） */
+/** 有效报价供应商数量（有 QuoteItem 单价或旧结构总价；撤回/驳回报价不计） */
 export function quotedSupplierCount(quotes: ComparisonQuote[]): number {
-  return quotes.filter((q) => q.items.some((x) => x.unitPrice != null) || q.unitPrice != null).length;
+  const suppliers = new Set<number>();
+  for (const q of quotes) {
+    if (!isActiveQuote(q)) continue;
+    if (q.items.some((x) => x.unitPrice != null) || q.unitPrice != null) suppliers.add(q.supplierId);
+  }
+  return suppliers.size;
+}
+
+export const CURRENCY_ORDER = ["CNY", "USD", "EUR", "INR", "RUB", "ZAR"];
+
+export type ItemQuoteRow = {
+  quoteId: number;
+  supplierId: number;
+  supplierName: string;
+  supplierLocation: string | null;
+  supplierVerified: boolean;
+  quoteStatus: string;
+  quality: string | null;
+  currency: string;
+  unitPrice: number;
+  quantity: number;
+  subtotal: number | null;
+  leadTime: string | null;
+  leadTimeDays: number | null;
+  moq: number | null;
+  stockStatus: string | null;
+  remarks: string | null;
+  incoterm: string | null;
+  rank: number;
+  quoteHref: string;
+};
+
+export type ItemQuoteGroup = { currency: string; rows: ItemQuoteRow[] };
+
+export type ItemQuoteSummary = {
+  groups: ItemQuoteGroup[];
+  /** 该明细收到的有效报价行数（1 家供应商最多 1 条） */
+  totalRows: number;
+  /** 该明细有效报价涉及的供应商数 */
+  supplierCount: number;
+  /** 每个币种的最低单价（只在本币种内比较） */
+  minByCurrency: { currency: string; unitPrice: number }[];
+  /** 可解析为天/周的最短交期；无法解析的不参与比较 */
+  shortestLeadTime: { days: number; supplierName: string } | null;
+};
+
+/**
+ * 解析供应商交期文本。只接受明确的“天/日”或“周/星期”：
+ * 范围取较低值（如 3-5 天 → 3 天）；无法明确解析时返回 null，不推测。
+ */
+export function parseLeadTimeDays(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const text = value.toLowerCase().replace(/，/g, ",").replace(/：/g, ":").replace(/\s+/g, " ").trim();
+  const match = text.match(
+    /(\d+(?:\.\d+)?)(?:\s*(?:-|~|至|to)\s*(\d+(?:\.\d+)?))?\s*(days?|d|天|日|weeks?|w|周|星期)/
+  );
+  if (!match) return null;
+  const first = Number.parseFloat(match[1]);
+  if (!Number.isFinite(first) || first < 0) return null;
+  const unit = match[3];
+  if (/^(周|星期|weeks?|w)$/.test(unit)) return Math.round(first * 7);
+  return Math.round(first);
+}
+
+function currencyRank(currency: string): number {
+  const idx = CURRENCY_ORDER.indexOf(currency);
+  return idx === -1 ? CURRENCY_ORDER.length : idx;
+}
+
+/**
+ * 按单个 RFQItem 组装有效报价。只认 QuoteItem.rfqItemId + unitPrice，
+ * 绝不把 Quote 整单价格复制到每个 Item；撤回报价不进入有效报价。
+ */
+export function buildItemQuoteSummary(
+  item: ComparisonItem,
+  quotes: ComparisonQuote[]
+): ItemQuoteSummary {
+  const rows: Omit<ItemQuoteRow, "rank">[] = [];
+
+  for (const q of quotes) {
+    if (!isActiveQuote(q)) continue;
+    const qi = q.items.find((x) => x.rfqItemId === item.id);
+    if (!qi || qi.unitPrice == null) continue;
+
+    const currency = String(qi.currency || q.currency || "CNY").trim().toUpperCase() || "CNY";
+    const quantity = qi.quantity != null ? qi.quantity : item.quantity;
+    rows.push({
+      quoteId: q.id,
+      supplierId: q.supplierId,
+      supplierName: q.supplier.name,
+      supplierLocation: [q.supplier.province, q.supplier.city].filter(Boolean).join(" · ") || null,
+      supplierVerified: q.supplier.verifiedStatus === "VERIFIED",
+      quoteStatus: q.status,
+      quality: qi.quality,
+      currency,
+      unitPrice: qi.unitPrice,
+      quantity,
+      subtotal: Number.isFinite(qi.unitPrice * quantity) ? qi.unitPrice * quantity : null,
+      leadTime: qi.leadTime?.trim() || null,
+      leadTimeDays: parseLeadTimeDays(qi.leadTime),
+      moq: qi.moq,
+      stockStatus: qi.stockStatus,
+      remarks: qi.remarks?.trim() || null,
+      incoterm: q.incoterm?.trim() || null,
+      quoteHref: `/dashboard/quotes/${q.id}`,
+    });
+  }
+
+  const byCurrency = new Map<string, Omit<ItemQuoteRow, "rank">[]>();
+  for (const row of rows) {
+    if (!byCurrency.has(row.currency)) byCurrency.set(row.currency, []);
+    byCurrency.get(row.currency)!.push(row);
+  }
+
+  const groups: ItemQuoteGroup[] = Array.from(byCurrency.entries())
+    .sort((a, b) => {
+      const byOrder = currencyRank(a[0]) - currencyRank(b[0]);
+      return byOrder !== 0 ? byOrder : a[0].localeCompare(b[0]);
+    })
+    .map(([currency, groupRows]) => {
+      const sorted = [...groupRows].sort((a, b) => {
+        if (a.unitPrice !== b.unitPrice) return a.unitPrice - b.unitPrice;
+        return a.supplierName.localeCompare(b.supplierName, "zh-CN");
+      });
+      return {
+        currency,
+        rows: sorted.map((row, idx) => ({ ...row, rank: idx + 1 })),
+      };
+    });
+
+  const supplierSet = new Set(rows.map((r) => r.supplierId));
+  let shortest: ItemQuoteSummary["shortestLeadTime"] = null;
+  for (const row of rows) {
+    if (row.leadTimeDays == null) continue;
+    if (!shortest || row.leadTimeDays < shortest.days) {
+      shortest = { days: row.leadTimeDays, supplierName: row.supplierName };
+    }
+  }
+
+  return {
+    groups,
+    totalRows: rows.length,
+    supplierCount: supplierSet.size,
+    minByCurrency: groups.map((g) => ({ currency: g.currency, unitPrice: g.rows[0].unitPrice })),
+    shortestLeadTime: shortest,
+  };
+}
+
+/** 当前 RFQ 没有任何 Item 级有效报价的明细数量 */
+export function pendingItemCount(items: ComparisonItem[], quotes: ComparisonQuote[]): number {
+  return items.filter((item) => buildItemQuoteSummary(item, quotes).totalRows === 0).length;
+}
+
+/** 仅含整单旧价格、没有 QuoteItem 的有效旧报价数量（无法拆到明细） */
+export function legacyWholeQuoteCount(quotes: ComparisonQuote[]): number {
+  return quotes.filter(
+    (q) => isActiveQuote(q) && q.items.length === 0 && q.unitPrice != null
+  ).length;
 }

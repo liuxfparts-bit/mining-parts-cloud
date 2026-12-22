@@ -43,7 +43,7 @@ export default function UserMenu({
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-44 bg-white border rounded shadow-lg py-2 text-sm z-[70]">
+        <div className="absolute right-0 mt-2 w-44 bg-white border rounded-[2px] shadow-none py-2 text-sm z-[70]">
           {role === "ADMIN" && (
             <>
               <Link
@@ -69,7 +69,7 @@ export default function UserMenu({
                 onClick={() => setOpen(false)}
                 className="block px-4 py-1.5 hover:bg-gray-50"
               >
-                供应商工作台
+                供应商中心
               </Link>
               <Link
                 href="/supplier/invitations"

@@ -6,9 +6,10 @@ import { prisma } from "@/lib/prisma";
 import { redirect, notFound } from "next/navigation";
 import { recommendSuppliersForRFQ } from "@/lib/rfq-invitation";
 import { requireVerifiedBuyer } from "@/lib/buyer-company";
+import { PUBLIC_SUPPLIER_IDENTITY_WHERE } from "@/lib/public-product";
 import { ShieldCheck } from "lucide-react";
 import InvitePanel from "./InvitePanel";
-import { canAcceptQuotes } from "@/lib/rfq-lifecycle";
+import { statusLabel } from "@/lib/status-labels";
 
 const PAGE_SIZE = 10;
 
@@ -42,7 +43,6 @@ export default async function InvitePage({
   const sameCompany =
     rfq.companyID != null && user.buyerCompanyId != null && rfq.companyID === user.buyerCompanyId;
   if (rfq.userID !== user.id && !sameCompany) notFound();
-  if (!canAcceptQuotes(rfq.status)) redirect(`/dashboard/rfqs/${id}`);
 
   // 认证门槛：未认证采购商引导去认证，不开放邀请页
   const gate = await requireVerifiedBuyer(user.id);
@@ -81,7 +81,7 @@ export default async function InvitePage({
 
   // 3) 我的供应商：历史报价过该采购商询价的供应商（去重）
   const mySuppliers = await prisma.quote.findMany({
-    where: { rfq: { userID: user.id } },
+    where: { rfq: { userID: user.id }, businessAuthenticity: "REAL" },
     select: {
       supplier: {
         select: {
@@ -91,6 +91,8 @@ export default async function InvitePage({
           mainBrands: true,
           mainBusiness: true,
           verifiedStatus: true,
+          approvedAt: true,
+          approvedBy: true,
         },
       },
     },
@@ -106,7 +108,7 @@ export default async function InvitePage({
   const page = Math.max(1, parseInt(searchParams.page || "1") || 1);
 
   const where: any = { users: { none: { status: "DISABLED" } } };
-  if (verifiedOnly) where.verifiedStatus = "VERIFIED";
+  if (verifiedOnly) Object.assign(where, PUBLIC_SUPPLIER_IDENTITY_WHERE);
   if (q) {
     where.OR = [
       { name: { contains: q } },
@@ -134,8 +136,10 @@ export default async function InvitePage({
       mainBrands: true,
       mainBusiness: true,
       verifiedStatus: true,
+      approvedAt: true,
+      approvedBy: true,
       memberLevel: true,
-      _count: { select: { quotes: true } },
+      _count: { select: { quotes: { where: { businessAuthenticity: "REAL" } } } },
     },
     orderBy: { createdAt: "desc" },
     skip: (cur - 1) * PAGE_SIZE,
@@ -151,7 +155,8 @@ export default async function InvitePage({
     city: r.supplier.city,
     mainBrands: r.supplier.mainBrands,
     mainEquipment: r.supplier.mainEquipment,
-    verified: r.supplier.verifiedStatus === "VERIFIED",
+    verified: r.supplier.verifiedStatus === "VERIFIED" && !!r.supplier.approvedAt && !!r.supplier.approvedBy,
+    trustTier: r.trustTier,
     memberLevel: r.supplier.memberLevel,
     score: r.score,
     reasons: r.reasons,
@@ -166,7 +171,7 @@ export default async function InvitePage({
     city: s.city,
     mainBrands: s.mainBrands,
     mainBusiness: s.mainBusiness,
-    verified: s.verifiedStatus === "VERIFIED",
+    verified: s.verifiedStatus === "VERIFIED" && !!s.approvedAt && !!s.approvedBy,
     memberLevel: s.memberLevel,
     quoteCount: s._count.quotes,
   }));
@@ -177,7 +182,8 @@ export default async function InvitePage({
     fullName: s.name,
     mainBrands: s.mainBrands,
     mainBusiness: s.mainBusiness,
-    verified: s.verifiedStatus === "VERIFIED",
+    verified: s.verifiedStatus === "VERIFIED" && !!s.approvedAt && !!s.approvedBy,
+    trustTier: "OBSERVED" as const,
     quoteCount: 0,
   }));
 
@@ -197,7 +203,7 @@ export default async function InvitePage({
           <div><span className="text-gray-400 block text-xs">询价标题</span><b>{rfq.title}</b></div>
           <div><span className="text-gray-400 block text-xs">采购明细</span>{rfq._count.items} 项</div>
           <div><span className="text-gray-400 block text-xs">截止时间</span>{rfq.expiresAt ? new Date(rfq.expiresAt).toLocaleDateString("zh-CN") : "未设置"}</div>
-          <div><span className="text-gray-400 block text-xs">当前状态</span>{rfq.status}</div>
+          <div><span className="text-gray-400 block text-xs">当前状态</span>{statusLabel("rfqStatus", rfq.status)}</div>
           <div><span className="text-gray-400 block text-xs">联系人</span>{rfq.contactName || "-"}</div>
         </div>
         {rfq.items.length > 0 && (

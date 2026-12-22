@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { validateBuyerCompanyApproval } from "@/lib/buyer-certification";
 
 /** Admin 服务端身份（仅管理员可审核） */
 async function requireAdmin() {
@@ -31,12 +32,22 @@ export async function approveBuyerCompany(formData: FormData) {
   });
   if (!company) throw new Error("企业不存在");
 
+  const validation = validateBuyerCompanyApproval({
+    level,
+    unifiedCode: company.unifiedCode,
+    licenseImage: company.licenseImage,
+  });
+  if (!validation.ok) {
+    redirect("/admin/buyer-companies/" + id + "?error=" + encodeURIComponent(validation.message));
+  }
+  const approvedLevel = validation.level;
+
   await prisma.$transaction(async (tx) => {
     await tx.buyerCompany.update({
       where: { id },
       data: {
         verifiedStatus: "VERIFIED",
-        level,
+        level: approvedLevel,
         rejectionReason: null,
         verifiedAt: new Date(),
         verifiedBy: admin.id,
@@ -49,7 +60,7 @@ export async function approveBuyerCompany(formData: FormData) {
           userId: u.id,
           type: "BUYER_VERIFY",
           title: "企业认证审核通过",
-          content: `${company.companyName} 已通过平台认证，企业等级：${level === "GOLD" ? "金牌" : level === "SILVER" ? "银牌" : level === "BRONZE" ? "铜牌" : "普通"}会员。现在可以发布询价并邀请供应商报价。`,
+          content: `${company.companyName} 已通过平台认证，企业等级：${approvedLevel === "GOLD" ? "金牌" : approvedLevel === "SILVER" ? "银牌" : approvedLevel === "BRONZE" ? "铜牌" : "普通"}会员。现在可以发布询价并邀请供应商报价。`,
           link: "/dashboard/company",
         },
       });
