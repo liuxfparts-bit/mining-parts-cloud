@@ -1,5 +1,6 @@
 "use client";
 
+import { QUOTE_CURRENCIES, normalizeQuoteCurrency } from "@/lib/quote-currency";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,7 +45,7 @@ type RowState = {
   remarks: string;
 };
 
-const CURRENCIES = ["CNY", "USD", "EUR", "INR", "RUB", "ZAR"];
+
 const QUALITIES = ["OEM", "OEM_COMPATIBLE", "AFTERMARKET", "REPLACEMENT", "OTHER"];
 
 const QUALITY_LABEL: Record<string, string> = {
@@ -80,7 +81,7 @@ export default function QuoteForm({
         rfqItemId: it.id,
         enabled: !!prev && prev.unitPrice !== null && prev.unitPrice !== undefined,
         unitPrice: prev?.unitPrice != null ? String(prev.unitPrice) : "",
-        currency: prev?.currency || "CNY",
+        currency: normalizeQuoteCurrency(prev?.currency) ?? "",
         leadTime: prev?.leadTime || "",
         quality: prev?.quality || "AFTERMARKET",
         remarks: prev?.remarks || "",
@@ -150,6 +151,10 @@ export default function QuoteForm({
       return;
     }
     for (const r of enabled) {
+      if (!r.currency) {
+        setErr("原报价币种不受支持，请重新选择币种后再提交");
+        return;
+      }
       const price = parseFloat(r.unitPrice);
       if (isNaN(price) || price <= 0) {
         const it = items.find((x) => x.id === r.rfqItemId);
@@ -278,7 +283,8 @@ export default function QuoteForm({
                       value={row.currency}
                       onChange={(e) => update(i, { currency: e.target.value })}
                       className="h-9 w-20 rounded-md border border-[#dce2e6] bg-white px-1 text-xs">
-                      {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                      {!row.currency && <option value="" disabled>请选择</option>}
+                      {QUOTE_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </td>
                   <td className="py-2 px-2">

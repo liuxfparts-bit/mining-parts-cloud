@@ -7,7 +7,7 @@ const ts = require('typescript');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '../..');
 const modules = new Set([
-  'quote-session', 'quote-write', 'rfq-supplier-access', 'rfq-operating', 'rfq-dto', 'rfq-invitation',
+  'quote-session', 'quote-write', 'quote-currency', 'rfq-supplier-access', 'rfq-operating', 'rfq-dto', 'rfq-invitation',
   'rfq-lifecycle', 'quote-lifecycle', 'quote-qualification', 'supplier-write-access',
   'upload-policy', 'public-product', 'public-qualification', 'supply-contract',
   'public-text-policy', 's1-projection', 'status-labels', 'bulk-import'

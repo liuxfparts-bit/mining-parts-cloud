@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { CURRENCY_ERROR, DEFAULT_QUOTE_CURRENCY, isQuoteCurrency, normalizeQuoteCurrency } from "@/lib/quote-currency";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { bulkActor, newBatchToken, num, str, validateRowCount } from "@/lib/bulk-import";
@@ -97,8 +98,15 @@ function mapRowsFromSheet(ws: any): { rows: MappedRow[]; warnings: string[] } {
   for (const f of ["unitPrice", "sysRfqId", "sysRfqItemId"]) {
     if (mapping[f] == null) warnings.push("MISSING_FIELD:" + f);
   }
+  const origin = XLSX.utils.decode_range(ws["!ref"]).s;
   const rows = raw.slice(1).map((r, idx) => {
     const get = (f: string) => (mapping[f] == null ? "" : r[mapping[f]]);
+    // SheetJS maps error cells to defval. Never treat a spreadsheet error as an empty currency.
+    const currencyCell = mapping.currency == null ? undefined : ws[XLSX.utils.encode_cell({
+      r: origin.r + idx + 1, c: origin.c + mapping.currency,
+    })];
+    const currency = currencyCell?.t === "e" || (currencyCell?.f && currencyCell.v == null)
+      ? null : normalizeQuoteCurrency(get("currency"));
     const qualityRaw = String(get("quality") ?? "").trim();
     const quality = LABEL_TO_NATURE[qualityRaw] || LEGACY_NATURE[qualityRaw.toUpperCase()] || qualityRaw.toUpperCase();
     const vuRaw = get("validUntil");
@@ -112,7 +120,7 @@ function mapRowsFromSheet(ws: any): { rows: MappedRow[]; warnings: string[] } {
       unit: String(get("unit") ?? "").trim(),
       unitPrice: num(get("unitPrice"), 0),
       unitPriceRaw: String(get("unitPrice") ?? "").trim(),
-      currency: String(get("currency") ?? "").trim().toUpperCase() || "CNY",
+      currency: currency ?? "",
       leadTime: String(get("leadTime") ?? "").trim(),
       quality, qualityRaw,
       validUntil: String(vuRaw ?? "").trim(),
@@ -340,7 +348,7 @@ function hasQuoteContent(p: any): boolean {
   const validUntil = String(p.validUntil ?? "").trim();
   if (validUntil) return true;
   const curr = String(p.currency ?? "").trim().toUpperCase();
-  if (curr && curr !== "CNY") return true;
+  if (curr && curr !== DEFAULT_QUOTE_CURRENCY) return true;
 
   const qualityRaw = String(p.qualityRaw ?? "").trim();
   const remarks = String(p.remarks ?? "").trim();
@@ -372,7 +380,7 @@ export async function GET(req: NextRequest) {
   const XLSX = await import("xlsx");
   const rows = rfq.items.map((it) => [
     it.seq, it.partNumberStr || "", it.productName || "", it.quantity, it.unit || "pcs",
-    "", "CNY", "", "", "", "", // 单价/币种/交货期/供货类型/有效期/备注：供货类型默认留空
+    "", DEFAULT_QUOTE_CURRENCY, "", "", "", "", // 单价/币种/交货期/供货类型/有效期/备注：供货类型默认留空
     rfq.id, it.id,
   ]);
   const wb = XLSX.utils.book_new();
@@ -441,7 +449,7 @@ export async function POST(req: Request) {
     rfqId: r.rfqId, rfqItemId: r.rfqItemId,
     unitPrice: r.unitPrice,
     unitPriceRaw: r.unitPriceRaw,
-    currency: r.currency || "CNY",
+    currency: r.currency,
     validUntil: r.validUntilDisplay || r.validUntil,   // 预览/回读统一显示 2026-12-27
     validUntilRaw: r.validUntilRaw,                    // 原始输入用于写入解析
     validUntilKind: r.validUntilKind,                  // 输入类型，供确认阶段恢复语义
@@ -482,7 +490,7 @@ export async function POST(req: Request) {
     if (!itemMap.has(p.rfqItemId)) structural.push("原询价行(rfq_item_id)不属于该询价");
     if (seen.has(p.rfqItemId)) structural.push("同一原询价行重复");
     seen.add(p.rfqItemId);
-    if (!["CNY", "USD", "EUR", "INR", "RUB", "ZAR"].includes(p.currency)) structural.push("币种无效");
+    if (!isQuoteCurrency(p.currency)) structural.push("Excel第" + p.sourceRow + "行，" + CURRENCY_ERROR);
     const pp = p as any;
     const vuRaw = String(pp.validUntilRaw ?? "").trim();
     if (vuRaw && !pp.validUntilISO) {
@@ -612,6 +620,24 @@ export async function POST(req: Request) {
         { error: confirmQualification.error, code: confirmQualification.code, reasons: confirmQualification.reasons },
         { status: confirmQualification.status }
       );
+    }
+    // A currency error must never silently remove an existing line during replacement.
+    const badCurrency = prepared.find(row => !isQuoteCurrency(row.currency));
+    if (badCurrency) {
+      return NextResponse.json({
+        code: "INVALID_QUOTE_CURRENCY", row: badCurrency.sourceRow, field: "currency",
+        error: "Excel第" + badCurrency.sourceRow + "行，" + CURRENCY_ERROR + "。请修正后重新预览。",
+      }, { status: 400 });
+    }
+    // A saved preview must contain the canonical currency for the same file line.
+    if (!Array.isArray(payload.rows) || payload.rows.length !== prepared.length ||
+        prepared.some((row, i) => {
+          const saved = payload.rows[i];
+          return !saved || saved.sourceRow !== row.sourceRow || saved.rfqItemId !== row.rfqItemId ||
+            !isQuoteCurrency(saved.currency) || saved.currency !== row.currency;
+        })) {
+      return NextResponse.json({ code: "QUOTE_CURRENCY_PREVIEW_CHANGED",
+        error: "预览币种或行信息已变化，请重新预览后确认" }, { status: 409 });
     }
     // 部分报价：仅提交"已报价"行；未报价/填写错误行不生成明细
     const valid = payload.rows.filter((p) => p.status === "QUOTED" && p.errors.length === 0);

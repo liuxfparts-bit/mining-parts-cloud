@@ -1,3 +1,4 @@
+import { CURRENCY_ERROR, normalizeQuoteCurrency } from "@/lib/quote-currency";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { markInvitationQuoted, markSupplierInvitationsQuoted } from "@/lib/rfq-invitation";
@@ -50,10 +51,18 @@ export async function POST(req: NextRequest) {
   if (items.length === 0) {
     return NextResponse.json({ error: "请至少提交一项报价" }, { status: 400 });
   }
-  for (const it of items) {
-    if (!it.rfqItemId || !(it.unitPrice > 0)) {
+  for (const [index, it] of items.entries()) {
+    const currency = normalizeQuoteCurrency(it?.currency);
+    if (!currency) {
+      return NextResponse.json({
+        code: "INVALID_QUOTE_CURRENCY", row: index + 1, field: "currency",
+        error: "第 " + (index + 1) + " 条报价的" + CURRENCY_ERROR,
+      }, { status: 400 });
+    }
+    if (!it?.rfqItemId || !(it.unitPrice > 0)) {
       return NextResponse.json({ error: "存在无效的报价明细（缺少明细或单价无效）" }, { status: 400 });
     }
+    it.currency = currency;
   }
   if (new Set(items.map((it) => it.rfqItemId)).size !== items.length) {
     return NextResponse.json({ error: "同一询价明细只能提交一次报价" }, { status: 400 });
@@ -138,7 +147,7 @@ export async function POST(req: NextRequest) {
       const currencies = new Set<string>();
       for (const it of items) {
         const qty = qtyMap.get(it.rfqItemId)!;
-        const currency = (it.currency || "CNY").toUpperCase();
+        const currency = it.currency;
         currencies.add(currency);
         sum += it.unitPrice * qty;
         await tx.quoteItem.create({
