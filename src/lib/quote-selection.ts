@@ -45,13 +45,16 @@ export async function acceptQuoteForBuyer(rfqId: number, quoteId: number, buyerU
 
 export async function withdrawQuoteForSupplier(quoteId: number, supplierId: number) {
   return prisma.$transaction(async (tx: Db) => {
+    const initial = await tx.quote.findUnique({ where: { id: quoteId }, select: { rfqId: true, supplierId: true } });
+    if (!initial || initial.supplierId !== supplierId) throw new Error("无权撤回该报价");
+    await tx.$queryRaw`SELECT "id" FROM "RFQ" WHERE "id" = ${initial.rfqId} FOR UPDATE`;
     const quote = await tx.quote.findUnique({ where: { id: quoteId }, include: { rfq: { select: { status: true } } } });
-    if (!quote || quote.supplierId !== supplierId) throw new Error("无权撤回该报价");
+    if (!quote || quote.supplierId !== supplierId || quote.rfqId !== initial.rfqId) throw new Error("无权撤回该报价");
     if (!["COLLECTING", "QUOTED"].includes(quote.rfq.status)) throw new Error("询价当前不能撤回报价");
-    if (quote.status === "WITHDRAWN") return { idempotent: true };
+    if (quote.status === "WITHDRAWN") return { idempotent: true, rfqId: quote.rfqId };
     if (!canTransitionQuote(quote.status, "WITHDRAWN")) throw new Error("该报价当前不能撤回");
     const updated = await tx.quote.updateMany({ where: { id: quoteId, supplierId, status: "PENDING" }, data: { status: "WITHDRAWN" } });
     if (updated.count !== 1) throw new Error("报价状态已变化，请刷新后重试");
-    return { idempotent: false };
+    return { idempotent: false, rfqId: quote.rfqId };
   });
 }

@@ -11,7 +11,7 @@ import RfqItemsBoard from "./RfqItemsBoard";
 import { getRfqEditPolicy } from "@/lib/rfq-edit-policy";
 import {
   pendingItemCount,
-  quotedSupplierCount,
+  summarizeQuoteParticipation,
   type ComparisonItem,
   type ComparisonQuote,
 } from "@/lib/rfq-comparison";
@@ -124,8 +124,10 @@ export default async function BuyerRfqDetail({
   })) as ComparisonQuote[];
 
   const totalItems = items.length;
-  const pendingItems = pendingItemCount(items, quotes);
-  const quotedSuppliers = quotedSupplierCount(quotes);
+  const operatingQuotes = rfqBase.businessAuthenticity === "REAL" ? quotes.filter(q => q.businessAuthenticity === "REAL") : [];
+  const comparisonQuotes = operatingQuotes.filter(q => q.status !== "PENDING" || ["COLLECTING", "QUOTED"].includes(rfqBase.status));
+  const pendingItems = pendingItemCount(items, comparisonQuotes);
+  const participation = summarizeQuoteParticipation(rfqBase, quotes);
   const shareLink = supplierRfqLink(rfqBase);
 
   return (
@@ -201,8 +203,9 @@ export default async function BuyerRfqDetail({
             <span className="font-semibold text-gray-900">{totalItems} 项</span>
           </div>
           <div>
-            <span className="block text-xs text-gray-400">已报价供应商</span>
-            <span className="font-semibold text-gray-900">{quotedSuppliers} 家</span>
+            <span className="block text-xs text-gray-400">当前参与比价供应商</span>
+            <span className="font-semibold text-gray-900">{participation.current} 家</span>
+            <p className="text-xs text-gray-500">曾报价 {participation.historical} 家 · 已选定 {participation.selected} 家</p>
           </div>
           <div>
             <span className="block text-xs text-gray-400">待报价明细</span>
@@ -246,7 +249,7 @@ export default async function BuyerRfqDetail({
           )}
         </div>
         <p className="mt-3 text-[11px] leading-5 text-gray-400">
-          “已报价供应商”按真实有效报价去重；报价明细数量不等于供应商数量。排名口径见下方看板。
+          当前参与比价按 REAL、待处理且有报价的供应商去重，不表示有效期已核验；曾报价含历史终态，已选定单独计数。
         </p>
         {!editPolicy.canEdit && (
           <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
@@ -260,12 +263,19 @@ export default async function BuyerRfqDetail({
 
       <RfqItemsBoard
         items={items}
-        quotes={quotes}
+        quotes={comparisonQuotes}
         rfqStatus={rfqBase.status}
         shareUrl={shareLink?.url || null}
         shareNote={shareLink?.note || null}
       />
 
+      {operatingQuotes.length > 0 && <div className="mb-4 rounded-lg border bg-white p-4">
+        <h2 className="font-bold mb-2">历史报价记录</h2>
+        {operatingQuotes.map(q => <div key={q.id} className="flex flex-wrap gap-2 text-sm py-1">
+          <Link href={`/dashboard/quotes/${q.id}`} className="text-blue-600 underline">{q.supplier.shortName || q.supplier.name}</Link>
+          <StatusBadge domain="quoteStatus" value={q.status} showRawValue />
+        </div>)}
+      </div>}
       {/* 询价邀请（归属校验已在页面层完成） */}
       <div id="rfq-invitations" className="scroll-mt-4">
         <InvitationSection

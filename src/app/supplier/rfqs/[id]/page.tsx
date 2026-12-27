@@ -3,6 +3,8 @@ export const dynamic = "force-dynamic";
 import { Suspense } from "react";
 import { auth } from "@/lib/auth";
 import { canSupplierOperateRfq } from "@/lib/rfq-operating";
+import { quoteEditBlock } from "@/lib/quote-lifecycle";
+import { evaluateSupplierQuoteQualification } from "@/lib/quote-qualification";
 import { prisma } from "@/lib/prisma";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
@@ -39,9 +41,9 @@ export default async function SupplierQuotePage({
   if ((session.user as any).role !== "SUPPLIER") notFound();
   const user = await prisma.user.findUnique({
     where: { email: String((session.user as any).email).toLowerCase() },
-    select: { id: true, supplierId: true },
+    select: { id: true, supplierId: true, role: true, status: true },
   });
-  if (!user?.supplierId) redirect("/supplier");
+  if (!user?.supplierId || user.role !== "SUPPLIER" || user.status !== "ACTIVE") redirect("/supplier");
   const supplierId = user.supplierId;
 
   const rfq = await prisma.rFQ.findUnique({
@@ -85,6 +87,7 @@ export default async function SupplierQuotePage({
         where: { supplierId },
         select: {
           id: true,
+          status: true,
           quotedCount: true,
           validUntil: true,
           attachments: true,
@@ -111,6 +114,9 @@ export default async function SupplierQuotePage({
   const closed = !["COLLECTING", "QUOTED"].includes(rfq.status);
   const existing = (rfq.quotes[0] || null) as ExistingQuoteT;
   const items = rfq.items as QuoteItemT[];
+  const qualification = await evaluateSupplierQuoteQualification({ supplierId, rfq });
+  const blocked = quoteEditBlock(rfq.quotes[0]);
+  const editable = qualification.ok && !blocked;
 
   // 邀请 token 校验（属于本 RFQ 且绑定本供应商或待绑定）
   let invitationToken: string | undefined;
@@ -148,7 +154,8 @@ export default async function SupplierQuotePage({
           <p className="text-xs font-mono text-slate-400 mt-0.5">
             {rfq.rfqNo || `#${rfq.id}`} · {rfq.title}
           </p>
-          <Link href={`/supplier/quotes/bulk?rfqId=${rfq.id}`} className="text-sm text-blue-600 underline">报价 Excel 批量导入（含有效期）</Link>
+          <a href={`/api/bulk/quotes?rfqId=${rfq.id}`} className="text-sm text-blue-600 underline">{editable ? "下载报价 Excel 模板" : "下载报价 Excel 模板（仅供参考）"}</a>
+          {editable && <Link href={`/supplier/quotes/bulk?rfqId=${rfq.id}`} className="ml-3 text-sm text-blue-600 underline">报价 Excel 批量导入（含有效期）</Link>}
         </div>
       </div>
 
@@ -241,6 +248,11 @@ export default async function SupplierQuotePage({
       {closed ? (
         <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm p-8 text-center text-sm text-slate-400">
           该询价已关闭（{statusLabel("rfqStatus", rfq.status)}），无法继续报价。
+        </div>
+      ) : !editable ? (
+        <div className="rounded-xl border bg-white p-6 text-sm">
+          <p>{!qualification.ok ? qualification.error : blocked?.error}</p>
+          {rfq.quotes[0] && <Link href={`/supplier/quotes/${rfq.quotes[0].id}`} className="text-blue-600 underline">查看历史报价与附件</Link>}
         </div>
       ) : (
         <Suspense fallback={<div className="p-8 text-center text-sm text-slate-400">加载报价表单…</div>}>

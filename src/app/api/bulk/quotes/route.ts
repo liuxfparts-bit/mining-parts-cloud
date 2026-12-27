@@ -5,8 +5,9 @@ import { prisma } from "@/lib/prisma";
 import { bulkActor, newBatchToken, num, str, validateRowCount } from "@/lib/bulk-import";
 import { canSupplierOperateRfq } from "@/lib/rfq-operating";
 import { markSupplierInvitationsQuoted } from "@/lib/rfq-invitation";
+import { quoteEditBlock } from "@/lib/quote-lifecycle";
 import { evaluateSupplierQuoteQualification, QuoteQualificationError, BatchConcurrentConfirmError } from "@/lib/quote-qualification";
-import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict, quoteLockTimeout } from "@/lib/quote-write";
+import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict, quoteLockTimeout, assertQuoteEditable } from "@/lib/quote-write";
 
 export const dynamic = "force-dynamic";
 
@@ -537,10 +538,13 @@ export async function POST(req: Request) {
   const quoteValidUntil = vuResolved.status === "OK" ? vuResolved.ymd : (vuResolved.status === "EMPTY" ? "未声明" : "");
   const quoteValidUntilScope = vuResolved.status === "CONFLICT" ? "" : "本次整份报价";
   if (mode === "preview") {
+    const blocked = quoteEditBlock(await prisma.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId! }, select: { status: true } }));
+    if (blocked) return NextResponse.json(blocked, { status: 409 });
     const token = newBatchToken("QUOTE");
     try {
       await prisma.$transaction(async tx => {
         await lockQuoteActor(tx, rfqId, access);
+        assertQuoteEditable(await tx.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId! } }));
         await recheckQuoteItems(tx, rfqId, rfq!.items);
         await tx.bulkImportBatch.create({
           data: {
@@ -663,7 +667,7 @@ export async function POST(req: Request) {
           throw new BatchConcurrentConfirmError();
         }
         const existing = await tx.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId! } });
-        if (existing && existing.status !== "PENDING") throw new Error("终态报价不能修改");
+        assertQuoteEditable(existing);
         // 批次唯一确认与报价写入放进同一事务：claim 失败或后续写入失败均整体回滚。
         const claim = await tx.bulkImportBatch.updateMany({
           where: { id: batch.id, status: "PREVIEWED", actorId: actor.id, scopeId: actor.supplierId, kind: "QUOTE" }, data: { status: "CONFIRMED", confirmedAt: new Date() },

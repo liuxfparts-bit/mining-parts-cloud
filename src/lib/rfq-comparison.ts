@@ -11,10 +11,26 @@ export type ComparisonQuote = Quote & { supplier: Supplier; items: QuoteItem[] }
 export type ComparisonItem = RFQItem & { partNumber?: PartNumber | null };
 
 /** 撤回报价与已驳回报价不再构成有效报价，不参与计数、排名或明细分项展示。 */
-const INACTIVE_QUOTE_STATUSES = new Set(["WITHDRAWN", "REJECTED"]);
+export function isActiveQuote(quote: { status: string; businessAuthenticity: string }): boolean {
+  return quote.businessAuthenticity === "REAL" && (quote.status === "PENDING" || quote.status === "ACCEPTED");
+}
 
-function isActiveQuote(quote: ComparisonQuote): boolean {
-  return !INACTIVE_QUOTE_STATUSES.has(quote.status);
+type QuoteParticipation = {
+  supplierId: number; status: string; businessAuthenticity: string;
+  unitPrice: number | null; items: { unitPrice: number | null }[];
+};
+
+/** Current and selected are separate; historical records remain accessible. */
+export function summarizeQuoteParticipation(rfq: { businessAuthenticity: string; status: string }, quotes: QuoteParticipation[]) {
+  const current = new Set<number>(), historical = new Set<number>(), selected = new Set<number>();
+  if (rfq.businessAuthenticity === "REAL") for (const q of quotes) {
+    if (q.businessAuthenticity !== "REAL") continue;
+    historical.add(q.supplierId);
+    if (q.status === "ACCEPTED") selected.add(q.supplierId);
+    if (q.status === "PENDING" && ["COLLECTING", "QUOTED"].includes(rfq.status) &&
+        (q.unitPrice != null || q.items.some(x => x.unitPrice != null))) current.add(q.supplierId);
+  }
+  return { current: current.size, historical: historical.size, selected: selected.size };
 }
 
 /** 供应商列组：有效报价的供应商（有 QuoteItem 单价或旧结构总价） */

@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { resolveSupplierWriteAccess } from "@/lib/supplier-write-access";
 import { captureQuoteSession } from "@/lib/quote-session";
+import { quoteEditBlock } from "@/lib/quote-lifecycle";
 import { evaluateSupplierQuoteQualification, QuoteQualificationError } from "@/lib/quote-qualification";
 
 const expired = { ok: false, status: 401, code: "UNAUTHORIZED", message: "登录凭证已过期，请重新登录" } as const;
@@ -61,4 +62,9 @@ export function quoteLockTimeout(error: unknown): QuoteWriteConflict | undefined
   if (db?.code === "P2010" && db.meta?.code === "55P03") {
     return new QuoteWriteConflict("QUOTE_LOCK_TIMEOUT", "报价正在处理中，请刷新并核对报价状态后再提交");
   }
+}
+
+export function assertQuoteEditable(quote: { status: unknown } | null | undefined) {
+  const block = quoteEditBlock(quote);
+  if (block) throw new QuoteWriteConflict(block.code, block.error);
 }

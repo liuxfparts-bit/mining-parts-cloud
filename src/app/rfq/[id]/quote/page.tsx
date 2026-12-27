@@ -7,6 +7,8 @@ import { notFound, redirect } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { statusLabel } from "@/lib/status-labels";
 import { supplierG1Errors } from "@/lib/public-qualification";
+import { quoteEditBlock } from "@/lib/quote-lifecycle";
+import { evaluateSupplierQuoteQualification } from "@/lib/quote-qualification";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +42,8 @@ export default async function QuotePage({
     select: {
       id: true,
       supplierId: true,
+      role: true,
+      status: true,
       supplier: {
         select: {
           id: true,
@@ -53,7 +57,7 @@ export default async function QuotePage({
       },
     },
   });
-  if (!user || !user.supplierId || !user.supplier) {
+  if (!user || user.role !== "SUPPLIER" || user.status !== "ACTIVE" || !user.supplierId || !user.supplier) {
     return (
       <div className="container py-[42px]">
         <div className="max-w-[500px] mx-auto bg-white border border-line rounded-lg p-8 text-center">
@@ -97,6 +101,7 @@ export default async function QuotePage({
         where: { supplierId: user.supplierId },
         select: {
           id: true,
+          status: true,
           quotedCount: true,
           attachments: true,
           items: {
@@ -129,7 +134,10 @@ export default async function QuotePage({
     disabledUserCount: disabledUsers,
   });
   const isPublicRfq = rfq.visibility === "PUBLIC";
-  if (isPublicRfq && g1Errors.length > 0) {
+  const qualification = await evaluateSupplierQuoteQualification({ supplierId: user.supplierId, rfq });
+  const blocked = quoteEditBlock(rfq.quotes[0]);
+  const templateHref = `/api/bulk/quotes?rfqId=${rfq.id}`;
+  if (isPublicRfq && g1Errors.length > 0 && !qualification.ok && qualification.code === "SUPPLIER_NOT_PUBLICLY_QUALIFIED") {
     return (
       <div className="container py-[42px]">
         <div className="max-w-[560px] mx-auto bg-white border border-line rounded-lg p-8 text-center">
@@ -140,6 +148,7 @@ export default async function QuotePage({
           <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2 text-left">
             {g1Errors.join("；")}
           </p>
+          <a href={templateHref} className="text-blue-600 underline">下载报价 Excel 模板（仅供参考）</a>
         </div>
       </div>
     );
@@ -152,12 +161,20 @@ export default async function QuotePage({
         <div className="max-w-[500px] mx-auto bg-white border border-line rounded-lg p-8 text-center">
           <p className="text-lg font-bold mb-2">该询价已关闭</p>
           <p className="text-sm text-muted">当前状态：{statusLabel("rfqStatus", rfq.status)}，无法继续报价。</p>
+          <a href={templateHref} className="text-blue-600 underline">下载报价 Excel 模板（仅供参考）</a>
         </div>
       </div>
     );
   }
 
   const existing = rfq.quotes[0] || null;
+  if (!qualification.ok || blocked) return (
+    <div className="container py-[42px]">
+      <p>{!qualification.ok ? qualification.error : blocked?.error}</p>
+      <a href={templateHref} className="text-blue-600 underline">下载报价 Excel 模板（仅供参考）</a>
+      {existing && <a href={`/supplier/quotes/${existing.id}`} className="ml-3 text-blue-600 underline">查看历史报价与附件</a>}
+    </div>
+  );
 
   // 校验邀请 token 属于本 RFQ（防止用他人 token 提交报价），无效则忽略
   let invitationToken: string | undefined;
@@ -200,6 +217,8 @@ export default async function QuotePage({
           )}
         </div>
 
+        <a href={templateHref} className="text-blue-600 underline">下载报价 Excel 模板</a>
+        <a href={`/supplier/quotes/bulk?rfqId=${rfq.id}`} className="ml-3 text-blue-600 underline">报价 Excel 批量导入（含有效期）</a>
         <Suspense>
           <QuoteForm rfqId={rfq.id} supplierId={user.supplierId} items={rfq.items} existing={existing} invitationToken={invitationToken} />
         </Suspense>

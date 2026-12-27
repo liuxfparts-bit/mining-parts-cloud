@@ -7,8 +7,8 @@ const ts = require('typescript');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '../..');
 const modules = new Set([
-  'quote-session', 'quote-write', 'quote-currency', 'rfq-supplier-access', 'rfq-operating', 'rfq-dto', 'rfq-invitation',
-  'rfq-lifecycle', 'quote-lifecycle', 'quote-qualification', 'supplier-write-access',
+  'quote-session', 'quote-write', 'quote-currency', 'rfq-comparison', 'rfq-supplier-access', 'rfq-operating', 'rfq-dto', 'rfq-invitation',
+  'rfq-lifecycle', 'quote-lifecycle', 'quote-selection', 'quote-qualification', 'supplier-write-access',
   'upload-policy', 'public-product', 'public-qualification', 'supply-contract',
   'public-text-policy', 's1-projection', 'status-labels', 'bulk-import'
 ]);
@@ -73,7 +73,7 @@ function runtime(prisma, session = () => null, events = []) {
     '@/components/ui/button': { Button: 'Button' },
     crypto: require('node:crypto')
   };
-  for (const name of ['QuoteForm','RfqImages','StatusBadge','RFQCard','Pagination']) {
+  for (const name of ['QuoteForm','RfqImages','StatusBadge','RFQCard','Pagination','BulkUploader']) {
     edges['@/components/' + name] = name;
   }
   function dependencies(name) {

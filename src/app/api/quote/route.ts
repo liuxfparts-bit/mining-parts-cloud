@@ -4,8 +4,9 @@ import { prisma } from "@/lib/prisma";
 import { markInvitationQuoted, markSupplierInvitationsQuoted } from "@/lib/rfq-invitation";
 import { canTransitionRfq } from "@/lib/rfq-lifecycle";
 import { writeBusinessEvent } from "@/lib/analytics";
-import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict, quoteLockTimeout } from "@/lib/quote-write";
+import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict, quoteLockTimeout, assertQuoteEditable } from "@/lib/quote-write";
 import { splitStoredUploadUrls, uploadPrincipal, uploadUrlsBelongToPrincipal } from "@/lib/upload-policy";
+import { quoteEditBlock } from "@/lib/quote-lifecycle";
 import { evaluateSupplierQuoteQualification, QuoteQualificationError } from "@/lib/quote-qualification";
 
 export async function POST(req: NextRequest) {
@@ -79,8 +80,10 @@ export async function POST(req: NextRequest) {
   attachments = splitStoredUploadUrls(attachments);
   const previousQuote = await prisma.quote.findFirst({
     where: { rfqId, supplierId },
-    select: { attachments: true },
+    select: { attachments: true, status: true },
   });
+  const blocked = quoteEditBlock(previousQuote);
+  if (blocked) return NextResponse.json(blocked, { status: 409 });
   const priorAttachmentValue = previousQuote?.attachments ?? null;
   const previousAttachments = splitStoredUploadUrls(priorAttachmentValue);
   const attachmentPrincipal = uploadPrincipal("SUPPLIER", supplierId);
@@ -120,7 +123,7 @@ export async function POST(req: NextRequest) {
       // The RFQ row lock serializes competing submissions; the migration's
       // unique(rfqId,supplierId) is the independent database backstop.
       const existing = await tx.quote.findFirst({ where: { rfqId, supplierId } });
-      if (existing && existing.status !== "PENDING") throw new Error("终态报价不能修改或重新提交");
+      assertQuoteEditable(existing);
       if ((existing?.attachments ?? null) !== priorAttachmentValue) {
         throw new QuoteWriteConflict("QUOTE_ATTACHMENT_CHANGED", "原报价附件已变更，请刷新后再提交");
       }

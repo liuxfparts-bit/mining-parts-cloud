@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import StatusBadge from "@/components/StatusBadge";
 import { SUPPLIER_BUYER_CONTACT_DISCLOSURE_APPROVED } from "@/lib/rfq-dto";
-import { OPERATING_AUTHENTICITY_WHERE } from "@/lib/rfq-operating";
+import { canSupplierOperateRfq, OPERATING_AUTHENTICITY_WHERE } from "@/lib/rfq-operating";
 
 const PAGE_SIZES = [20, 50, 100];
 
@@ -19,7 +19,7 @@ export default async function SupplierQuotes({
   if (!session?.user) redirect("/login");
   const user = await prisma.user.findUnique({
     where: { email: String((session.user as any).email).toLowerCase() },
-    select: { supplierId: true },
+    select: { supplierId: true, role: true, status: true },
   });
   if (!user?.supplierId) redirect("/supplier");
 
@@ -67,6 +67,9 @@ export default async function SupplierQuotes({
           rfqNo: true,
           contactName: true,
           expiresAt: true,
+          visibility: true,
+          businessAuthenticity: true,
+          matchedSuppliers: true,
           _count: { select: { items: true } },
         },
       },
@@ -183,6 +186,10 @@ export default async function SupplierQuotes({
                       >
                         查看报价 →
                       </Link>
+                      {qo.status === "WITHDRAWN" && <p className="mt-1 text-xs text-slate-500">已撤回，当前不能重报</p>}
+                      {user.role === "SUPPLIER" && user.status === "ACTIVE" && canSupplierOperateRfq(qo.rfq, user.supplierId) && (
+                        <a href={`/api/bulk/quotes?rfqId=${qo.rfq.id}`} className="block mt-1 text-xs text-blue-600">下载模板（仅供参考）</a>
+                      )}
                     </td>
                   </tr>
                 );

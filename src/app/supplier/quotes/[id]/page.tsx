@@ -9,7 +9,9 @@ import { FileText } from "lucide-react";
 import { WithdrawQuoteButton } from "@/components/QuoteLifecycleActions";
 import StatusBadge from "@/components/StatusBadge";
 import { safeUploadList, supplierVisibleBuyerContact } from "@/lib/rfq-dto";
-import { isOperatingRfq } from "@/lib/rfq-operating";
+import { isOperatingRfq, canSupplierOperateRfq } from "@/lib/rfq-operating";
+import { quoteEditBlock } from "@/lib/quote-lifecycle";
+import { evaluateSupplierQuoteQualification } from "@/lib/quote-qualification";
 
 function parseList(v: string | null): string[] {
   if (!v) return [];
@@ -29,7 +31,7 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
   if (!session?.user) redirect("/login");
   const user = await prisma.user.findUnique({
     where: { email: String((session.user as any).email).toLowerCase() },
-    select: { supplierId: true },
+    select: { supplierId: true, role: true, status: true },
   });
   if (!user?.supplierId) redirect("/supplier");
 
@@ -51,6 +53,8 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
           images: true,
           attachments: true,
           businessAuthenticity: true,
+          visibility: true,
+          matchedSuppliers: true,
           _count: { select: { items: true } },
         },
       },
@@ -65,6 +69,9 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
   // 只能由管理员在审计入口查看与恢复（避免以直链绕过列表门禁）。
   if (!isOperatingRfq(quote.rfq)) notFound();
 
+  const canDownload = user.role === "SUPPLIER" && user.status === "ACTIVE" && canSupplierOperateRfq(quote.rfq, user.supplierId);
+  const qualification = canDownload ? await evaluateSupplierQuoteQualification({ supplierId: user.supplierId, rfq: quote.rfq }) : null;
+  const blocked = quoteEditBlock(quote);
   const totalItems = quote.rfq._count.items;
   const rfqImages = safeUploadList(parseList(quote.rfq.images), ["rfq-image", "admin-image"]);
   const attachments = safeUploadList(parseList(quote.attachments), ["quote-attachment", "admin-image"]);
@@ -227,11 +234,13 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
         )}
       </div>
 
-      <div className="flex gap-3">
-        {quote.status === "PENDING" && ["COLLECTING", "QUOTED"].includes(quote.rfq.status) && <>
+      {blocked && <p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm">{blocked.error}</p>}
+      <div className="flex flex-wrap gap-3">
+        {canDownload && <a href={`/api/bulk/quotes?rfqId=${quote.rfq.id}`} className="inline-block border px-5 py-2 rounded-lg text-sm text-blue-600">{!blocked && qualification?.ok ? "下载报价 Excel 模板" : "下载报价 Excel 模板（仅供参考）"}</a>}
+        {!blocked && qualification?.ok && <>
           <Link href={`/supplier/rfqs/${quote.rfq.id}`} className="inline-block bg-blue-600 text-white text-sm px-5 py-2 rounded-lg hover:bg-blue-700">修改报价</Link>
-          <WithdrawQuoteButton quoteId={quote.id} />
         </>}
+        {quote.status === "PENDING" && ["COLLECTING", "QUOTED"].includes(quote.rfq.status) && <WithdrawQuoteButton quoteId={quote.id} />}
         <Link
           href="/supplier/quotes"
           className="inline-block border border-slate-200 text-slate-600 text-sm px-5 py-2 rounded-lg hover:bg-slate-50"

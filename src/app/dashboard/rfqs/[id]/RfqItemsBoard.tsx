@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
-import { buildItemQuoteSummary, legacyWholeQuoteCount, pendingItemCount, type ComparisonItem, type ComparisonQuote } from "@/lib/rfq-comparison";
+import { isActiveQuote, buildItemQuoteSummary, legacyWholeQuoteCount, pendingItemCount, type ComparisonItem, type ComparisonQuote } from "@/lib/rfq-comparison";
 import RfqCopyLinkButton from "./RfqCopyLinkButton";
 import RfqItemQuoteList from "./RfqItemQuoteList";
 
@@ -37,7 +37,7 @@ export default function RfqItemsBoard({
   ).length;
   const canInvite = rfqStatus === "COLLECTING" || rfqStatus === "QUOTED" || rfqStatus === "SELECTED";
   const hasAnyItemQuote = quotes.some(
-    (q) => q.status !== "WITHDRAWN" && q.status !== "REJECTED" && q.items.some((qi) => qi.unitPrice != null)
+    (q) => isActiveQuote(q) && q.items.some((qi) => qi.unitPrice != null)
   );
 
   const [filter, setFilter] = useState<Filter>("ALL");
