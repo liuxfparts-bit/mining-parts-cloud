@@ -5,7 +5,7 @@ import { bulkActor, newBatchToken, num, str, validateRowCount } from "@/lib/bulk
 import { canSupplierOperateRfq } from "@/lib/rfq-operating";
 import { markSupplierInvitationsQuoted } from "@/lib/rfq-invitation";
 import { evaluateSupplierQuoteQualification, QuoteQualificationError, BatchConcurrentConfirmError } from "@/lib/quote-qualification";
-import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict } from "@/lib/quote-write";
+import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict, quoteLockTimeout } from "@/lib/quote-write";
 
 export const dynamic = "force-dynamic";
 
@@ -547,8 +547,9 @@ export async function POST(req: Request) {
         });
       });
     } catch (e) {
-      if (e instanceof QuoteWriteConflict) {
-        return NextResponse.json({ error: e.message, code: e.code }, { status: e.httpStatus });
+      const conflict = e instanceof QuoteWriteConflict ? e : quoteLockTimeout(e);
+      if (conflict) {
+        return NextResponse.json({ error: conflict.message, code: conflict.code }, { status: conflict.httpStatus });
       }
       if (e instanceof QuoteQualificationError) {
         return NextResponse.json({ error: e.message, code: e.code, reasons: e.reasons }, { status: e.httpStatus });
@@ -682,8 +683,9 @@ export async function POST(req: Request) {
         return { quoteId: updated.id, status: updated.status, quotedCount: updated.quotedCount, totalAmount: updated.totalAmount, complete, remaining: totalItems - valid.length, invitationUpdates: invUpdates };
       }, { maxWait: 20000, timeout: 180000 });
     } catch (e) {
-      if (e instanceof QuoteWriteConflict) {
-        return NextResponse.json({ error: e.message, code: e.code }, { status: e.httpStatus });
+      const conflict = e instanceof QuoteWriteConflict ? e : quoteLockTimeout(e);
+      if (conflict) {
+        return NextResponse.json({ error: conflict.message, code: conflict.code }, { status: conflict.httpStatus });
       }
       if (e instanceof QuoteQualificationError) {
         return NextResponse.json(

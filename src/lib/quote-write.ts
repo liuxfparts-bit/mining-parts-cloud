@@ -53,3 +53,12 @@ export async function recheckQuoteItems(tx: Prisma.TransactionClient, rfqId: num
   }
   return new Map(rows.map(item => [item.id, item.quantity]));
 }
+
+// Only an identified lock timeout is safe to present as a retryable contention.
+// Unknown database failures keep their original 5xx behavior.
+export function quoteLockTimeout(error: unknown): QuoteWriteConflict | undefined {
+  const db = error as { code?: unknown; meta?: { code?: unknown } } | null;
+  if (db?.code === "P2010" && db.meta?.code === "55P03") {
+    return new QuoteWriteConflict("QUOTE_LOCK_TIMEOUT", "报价正在处理中，请刷新并核对报价状态后再提交");
+  }
+}

@@ -66,7 +66,7 @@ function api(db=app) {
     return {status:response.status,body:await response.json()};
   };
   return {events,template:()=>bulk.GET({nextUrl:new URL('http://localhost/api/bulk/quotes?rfqId=9')}),
-    direct:()=>send(route,{rfqId:'9',supplierId:'7',items:JSON.stringify([proposed]),attachments:attachment}),
+    direct:(attachments=attachment)=>send(route,{rfqId:'9',supplierId:'7',items:JSON.stringify([proposed]),attachments}),
     preview:file=>send(bulk,{file,mode:'preview'}),confirm:(file,token)=>send(bulk,{file,mode:'confirm',token})};
 }
 let file;
@@ -160,10 +160,10 @@ async function timeoutCheck(excel){
   const prior=await snapshot();
   await other.$transaction(async tx=>{
     const [row]=await sql(tx,'SELECT pg_backend_pid() AS pid FROM "RFQ" WHERE id=9 FOR UPDATE');
-    const pending=call().then(r=>r.status,e=>e.code);
+    const pending=call().then(r=>[r.status,r.body.code],e=>[e.code,e.meta?.code]);
     await blocked(audit,row.pid);
     const response=await pending;
-    assert.ok([500,'P2010',409].includes(response));
+    assert.deepEqual(response,[409,'QUOTE_LOCK_TIMEOUT']);
     console.log('LOCK TIMEOUT',excel,response);
   });
   assert.deepEqual(await snapshot(),prior);
@@ -216,6 +216,34 @@ async function qualificationCases(){
   }
 }
 
+async function staleAttachment(){
+  await reset('PUBLIC');
+  const ctrl=api(),prior=await snapshot();
+  let pending;
+  await other.$transaction(async tx=>{
+    const [r]=await sql(tx,'SELECT pg_backend_pid() AS pid FROM "RFQ" WHERE id=9 FOR UPDATE');
+    pending=ctrl.direct();
+    await blocked(audit,r.pid);
+    await tx.quote.updateMany({where:{rfqId:9,supplierId:42},data:{attachments:'[]'}});
+  });
+  const response=await pending;
+  assert.equal(response.status,409);
+  assert.equal(response.body.code,'QUOTE_ATTACHMENT_CHANGED');
+  const final=await snapshot();
+  assert.equal(final.quote[0].attachments,'[]');
+  prior.quote[0].attachments='[]';
+  prior.quote[0].updatedAt=final.quote[0].updatedAt;
+  assert.deepEqual(final,prior);
+  assert.equal(ctrl.events.length,0);
+  console.log('STALE ATTACHMENT 409 PASS');
+  for(const bad of [goodFile.replace('supplier-42','supplier-7'),goodFile.replace('quote-attachment','product-image')]){
+    const res=await ctrl.direct(JSON.stringify([bad]));
+    assert.equal(res.status,400);
+    assert.deepEqual(await snapshot(),final);
+  }
+  console.log('FOREIGN AND WRONG PURPOSE 400 PASS');
+}
+
 async function main(){
   await identify();await seed();
   file=await workbook(api());
@@ -252,6 +280,7 @@ async function main(){
   await qualificationCases();
   for(const excel of [false,true]){ await rollbackCheck(excel); await timeoutCheck(excel); }
   await faultCheck();
+  await staleAttachment();
   console.log('C1-PG PASS');
 }
 main().catch(e=>{

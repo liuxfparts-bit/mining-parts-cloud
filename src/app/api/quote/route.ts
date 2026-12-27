@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { markInvitationQuoted, markSupplierInvitationsQuoted } from "@/lib/rfq-invitation";
 import { canTransitionRfq } from "@/lib/rfq-lifecycle";
 import { writeBusinessEvent } from "@/lib/analytics";
-import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict } from "@/lib/quote-write";
+import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict, quoteLockTimeout } from "@/lib/quote-write";
 import { splitStoredUploadUrls, uploadPrincipal, uploadUrlsBelongToPrincipal } from "@/lib/upload-policy";
 import { evaluateSupplierQuoteQualification, QuoteQualificationError } from "@/lib/quote-qualification";
 
@@ -192,8 +192,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, quoteId: result.updated.id });
   } catch (e) {
     // 事务内复核资格失败：还原既有错误原因与 HTTP 语义，事务已回滚。
-    if (e instanceof QuoteWriteConflict) {
-      return NextResponse.json({ error: e.message, code: e.code }, { status: e.httpStatus });
+    const conflict = e instanceof QuoteWriteConflict ? e : quoteLockTimeout(e);
+    if (conflict) {
+      return NextResponse.json({ error: conflict.message, code: conflict.code }, { status: conflict.httpStatus });
     }
     if (e instanceof QuoteQualificationError) {
       return NextResponse.json(
