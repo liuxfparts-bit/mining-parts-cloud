@@ -4,6 +4,7 @@
 import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
+import { recordQuoteSession } from "@/lib/quote-session";
 import { prisma } from "./prisma";
 
 class InvalidLogin extends CredentialsSignin {
@@ -69,6 +70,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.invalidated = true;
         return token;
       }
+      recordQuoteSession(uid, token.sessionVersion);
       token.role = current.role;
       token.invalidated = false;
       return token;

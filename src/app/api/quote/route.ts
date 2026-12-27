@@ -3,13 +3,13 @@ import { prisma } from "@/lib/prisma";
 import { markInvitationQuoted, markSupplierInvitationsQuoted } from "@/lib/rfq-invitation";
 import { canTransitionRfq } from "@/lib/rfq-lifecycle";
 import { writeBusinessEvent } from "@/lib/analytics";
-import { resolveSupplierWriteAccess } from "@/lib/supplier-write-access";
+import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict } from "@/lib/quote-write";
 import { splitStoredUploadUrls, uploadPrincipal, uploadUrlsBelongToPrincipal } from "@/lib/upload-policy";
 import { evaluateSupplierQuoteQualification, QuoteQualificationError } from "@/lib/quote-qualification";
 
 export async function POST(req: NextRequest) {
   // ===== 1. Canonical supplier write authorization =====
-  const access = await resolveSupplierWriteAccess("BUSINESS");
+  const access = await resolveQuoteAccess();
   if (!access.ok) return NextResponse.json({ error: access.message, code: access.code }, { status: access.status });
   const uid = access.userId;
   const supplierId = access.supplierId;
@@ -72,7 +72,8 @@ export async function POST(req: NextRequest) {
     where: { rfqId, supplierId },
     select: { attachments: true },
   });
-  const previousAttachments = splitStoredUploadUrls(previousQuote?.attachments);
+  const priorAttachmentValue = previousQuote?.attachments ?? null;
+  const previousAttachments = splitStoredUploadUrls(priorAttachmentValue);
   const attachmentPrincipal = uploadPrincipal("SUPPLIER", supplierId);
   if (!uploadUrlsBelongToPrincipal(attachments, "quote-attachment", attachmentPrincipal, previousAttachments)) {
     return NextResponse.json({ error: "报价附件不属于当前供应商或上传用途无效" }, { status: 400 });
@@ -102,21 +103,18 @@ export async function POST(req: NextRequest) {
     if (dbItems.length !== itemIds.length) {
       return NextResponse.json({ error: "报价明细与询价单不匹配" }, { status: 400 });
     }
-    const qtyMap = new Map(dbItems.map((d) => [d.id, d.quantity]));
 
     // ===== 5. 事务：创建/更新 Quote + 替换 QuoteItems + 计算汇总 =====
     const result = await prisma.$transaction(async (tx) => {
-      // Serialize all submissions for this RFQ before checking its lifecycle or unique quote.
-      await tx.$queryRaw`SELECT "id" FROM "RFQ" WHERE "id" = ${rfqId} FOR UPDATE`;
-      const lockedRfq = await tx.rFQ.findUnique({ where: { id: rfqId } });
-      // 事务内以 tx 客户端 + 最新询价记录复核完整资格（企业BUSINESS状态 + 公开资格G1-plus + 终态）。
-      // 与事务外快速失败判断共用同一函数；失败抛结构化错误，事务回滚，原报价/明细/附件不变。
-      const inTxQual = await evaluateSupplierQuoteQualification({ supplierId, rfq: lockedRfq, db: tx as any });
-      if (!inTxQual.ok) throw new QuoteQualificationError(inTxQual);
+      const lockedRfq = await lockQuoteActor(tx, rfqId, access);
+      const qtyMap = await recheckQuoteItems(tx, rfqId, dbItems);
       // The RFQ row lock serializes competing submissions; the migration's
       // unique(rfqId,supplierId) is the independent database backstop.
       const existing = await tx.quote.findFirst({ where: { rfqId, supplierId } });
       if (existing && existing.status !== "PENDING") throw new Error("终态报价不能修改或重新提交");
+      if ((existing?.attachments ?? null) !== priorAttachmentValue) {
+        throw new QuoteWriteConflict("QUOTE_ATTACHMENT_CHANGED", "原报价附件已变更，请刷新后再提交");
+      }
       const quote =
         existing ||
         (await tx.quote.create({
@@ -139,7 +137,7 @@ export async function POST(req: NextRequest) {
       let sum = 0;
       const currencies = new Set<string>();
       for (const it of items) {
-        const qty = qtyMap.get(it.rfqItemId) ?? 1;
+        const qty = qtyMap.get(it.rfqItemId)!;
         const currency = (it.currency || "CNY").toUpperCase();
         currencies.add(currency);
         sum += it.unitPrice * qty;
@@ -194,6 +192,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, quoteId: result.updated.id });
   } catch (e) {
     // 事务内复核资格失败：还原既有错误原因与 HTTP 语义，事务已回滚。
+    if (e instanceof QuoteWriteConflict) {
+      return NextResponse.json({ error: e.message, code: e.code }, { status: e.httpStatus });
+    }
     if (e instanceof QuoteQualificationError) {
       return NextResponse.json(
         { error: e.message, code: e.code, reasons: e.reasons },

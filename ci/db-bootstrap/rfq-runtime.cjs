@@ -7,7 +7,7 @@ const ts = require('typescript');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '../..');
 const modules = new Set([
-  'rfq-supplier-access', 'rfq-operating', 'rfq-dto', 'rfq-invitation',
+  'quote-session', 'quote-write', 'rfq-supplier-access', 'rfq-operating', 'rfq-dto', 'rfq-invitation',
   'rfq-lifecycle', 'quote-lifecycle', 'quote-qualification', 'supplier-write-access',
   'upload-policy', 'public-product', 'public-qualification', 'supply-contract',
   'public-text-policy', 's1-projection', 'status-labels', 'bulk-import'
@@ -57,7 +57,12 @@ function runtime(prisma, session = () => null, events = []) {
       redirect(url) { throw new Error('REDIRECT ' + url); }
     },
     '@/lib/db': db, '@/lib/prisma': db, './db': db,
-    '@/lib/auth': { auth: async () => session() },
+    'node:async_hooks': require('node:async_hooks'),
+    '@/lib/auth': { auth: async () => {
+      const s = session();
+      if (s?.user) dependencies('@/lib/quote-session').recordQuoteSession(Number(s.user.id),s.user.sessionVersion);
+      return s;
+    } },
     '@/lib/analytics': { writeBusinessEvent: async event => events.push(plain(event)) },
     '@/lib/buyer-company': { requireVerifiedBuyer: () => assert.fail('unexpected buyer access') },
     '@/lib/part-number': { PUBLIC_FITMENT_WHERE: Object.freeze({}) },

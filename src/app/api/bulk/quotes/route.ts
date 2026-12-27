@@ -5,7 +5,7 @@ import { bulkActor, newBatchToken, num, str, validateRowCount } from "@/lib/bulk
 import { canSupplierOperateRfq } from "@/lib/rfq-operating";
 import { markSupplierInvitationsQuoted } from "@/lib/rfq-invitation";
 import { evaluateSupplierQuoteQualification, QuoteQualificationError, BatchConcurrentConfirmError } from "@/lib/quote-qualification";
-import { resolveSupplierWriteAccess } from "@/lib/supplier-write-access";
+import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict } from "@/lib/quote-write";
 
 export const dynamic = "force-dynamic";
 
@@ -414,7 +414,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: Request) {
   // RFQ35-QUOTE-QUALIFICATION-01：批量报价写入口复用普通报价的 BUSINESS 写授权门禁，
   // 使 REJECTED / DISABLED 供应商在两入口得到相同拒绝原因；保留 bulkActor 的 actor 结构用于批次绑定。
-  const access = await resolveSupplierWriteAccess("BUSINESS");
+  const access = await resolveQuoteAccess();
   if (!access.ok) {
     return NextResponse.json({ error: access.message, code: access.code }, { status: access.status });
   }
@@ -530,17 +530,31 @@ export async function POST(req: Request) {
   const quoteValidUntilScope = vuResolved.status === "CONFLICT" ? "" : "本次整份报价";
   if (mode === "preview") {
     const token = newBatchToken("QUOTE");
-    await prisma.bulkImportBatch.create({
-      data: {
-        token, kind: "QUOTE", actorId: actor.id, scopeId: actor.supplierId,
-        summary: summary as never,
-        // REVIEW-FIX 审阅项三：绑定预览批次到文件摘要 + RFQ + 供应商 + 操作人。
-        payload: {
-          rows: prepared, warnings: mapped.warnings, quoteValidUntil, vuResolved,
-          fileSha256, rfqId, supplierId: actor.supplierId, actorId: actor.id,
-        } as never,
-      },
-    });
+    try {
+      await prisma.$transaction(async tx => {
+        await lockQuoteActor(tx, rfqId, access);
+        await recheckQuoteItems(tx, rfqId, rfq!.items);
+        await tx.bulkImportBatch.create({
+          data: {
+            token, kind: "QUOTE", actorId: actor.id, scopeId: actor.supplierId,
+            summary: summary as never,
+            // REVIEW-FIX 审阅项三：绑定预览批次到文件摘要 + RFQ + 供应商 + 操作人。
+            payload: {
+              rows: prepared, warnings: mapped.warnings, quoteValidUntil, vuResolved,
+              fileSha256, rfqId, supplierId: actor.supplierId, actorId: actor.id,
+            } as never,
+          },
+        });
+      });
+    } catch (e) {
+      if (e instanceof QuoteWriteConflict) {
+        return NextResponse.json({ error: e.message, code: e.code }, { status: e.httpStatus });
+      }
+      if (e instanceof QuoteQualificationError) {
+        return NextResponse.json({ error: e.message, code: e.code, reasons: e.reasons }, { status: e.httpStatus });
+      }
+      throw e;
+    }
     return NextResponse.json({
       mode, token, summary, warnings: mapped.warnings, rows: prepared,
       quoteValidUntil, quoteValidUntilScope, fileSha256,
@@ -610,18 +624,22 @@ export async function POST(req: Request) {
     let result;
     try {
       result = await prisma.$transaction(async (tx) => {
-        // 串行化同一询价的并发提交；随后以事务客户端读取最新询价记录。
-        await tx.$queryRaw`SELECT "id" FROM "RFQ" WHERE "id" = ${rfqId} FOR UPDATE`;
-        const locked = await tx.rFQ.findUnique({ where: { id: rfqId } });
-        // 事务内复核完整资格（企业BUSINESS状态 + 公开资格G1-plus + 终态），使用 tx 与最新记录。
-        // 失败抛出结构化错误，事务回滚，批次与报价均保持失败前状态。
-        const inTxQual = await evaluateSupplierQuoteQualification({ supplierId: actor.supplierId!, rfq: locked, db: tx as any });
-        if (!inTxQual.ok) throw new QuoteQualificationError(inTxQual);
+        const locked = await lockQuoteActor(tx, rfqId, access);
+        const quantities = await recheckQuoteItems(tx, rfqId, rfq!.items);
+        if (valid.some(p => !quantities.has(p.rfqItemId))) {
+          throw new QuoteWriteConflict("RFQ_ITEMS_CHANGED", "询价明细已变更，请重新预览");
+        }
+        const latest = await tx.bulkImportBatch.findUnique({ where: { token } });
+        if (!latest || latest.id !== batch.id || latest.kind !== "QUOTE" || latest.status !== "PREVIEWED" ||
+            latest.actorId !== actor.id || latest.scopeId !== actor.supplierId ||
+            JSON.stringify(latest.payload) !== JSON.stringify(batch.payload)) {
+          throw new BatchConcurrentConfirmError();
+        }
         const existing = await tx.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId! } });
         if (existing && existing.status !== "PENDING") throw new Error("终态报价不能修改");
         // 批次唯一确认与报价写入放进同一事务：claim 失败或后续写入失败均整体回滚。
         const claim = await tx.bulkImportBatch.updateMany({
-          where: { id: batch.id, status: "PREVIEWED" }, data: { status: "CONFIRMED", confirmedAt: new Date() },
+          where: { id: batch.id, status: "PREVIEWED", actorId: actor.id, scopeId: actor.supplierId, kind: "QUOTE" }, data: { status: "CONFIRMED", confirmedAt: new Date() },
         });
         if (claim.count !== 1) throw new BatchConcurrentConfirmError();
         // A 项：整单有效期取汇总结果（vuConfirm），与行序无关；CONFLICT 已在事务前阻断。
@@ -637,13 +655,13 @@ export async function POST(req: Request) {
         const currencies = new Set<string>();
         let sum = 0;
         for (const p of valid) {
-          const item = itemMap.get(p.rfqItemId)!;
+          const quantity = quantities.get(p.rfqItemId)!;
           currencies.add(p.currency);
-          sum += p.unitPrice * item.quantity;
+          sum += p.unitPrice * quantity;
           await tx.quoteItem.create({
             data: {
               quoteId: quote.id, rfqItemId: p.rfqItemId, unitPrice: p.unitPrice,
-              currency: p.currency, quantity: item.quantity, leadTime: p.leadTime,
+              currency: p.currency, quantity, leadTime: p.leadTime,
               quality: p.quality, remarks: p.remarks,
             },
           });
@@ -664,6 +682,9 @@ export async function POST(req: Request) {
         return { quoteId: updated.id, status: updated.status, quotedCount: updated.quotedCount, totalAmount: updated.totalAmount, complete, remaining: totalItems - valid.length, invitationUpdates: invUpdates };
       }, { maxWait: 20000, timeout: 180000 });
     } catch (e) {
+      if (e instanceof QuoteWriteConflict) {
+        return NextResponse.json({ error: e.message, code: e.code }, { status: e.httpStatus });
+      }
       if (e instanceof QuoteQualificationError) {
         return NextResponse.json(
           { error: e.message, code: e.code, reasons: e.reasons },

@@ -11,8 +11,8 @@ const match = (obj,where) => obj && Object.entries(where).every(([k,v]) =>
 
 function fixture() {
   const f = {
-    session:{user:{id:'1',role:'SUPPLIER',email:'supplier@example.test'}},
-    user:{id:1,role:'SUPPLIER',status:'ACTIVE',supplierId:42,email:'supplier@example.test'},
+    session:{user:{id:'1',sessionVersion:0,role:'SUPPLIER',email:'supplier@example.test'}},
+    user:{id:1,sessionVersion:0,role:'SUPPLIER',status:'ACTIVE',supplierId:42,email:'supplier@example.test'},
     supplier:{id:42,name:'Fixture',verifiedStatus:'VERIFIED',approvedAt:new Date(),
               approvedBy:3,businessLicense:'synthetic-only'},
     disabled:0, rfq:demand(), events:[], trace:[], scopes:[],
@@ -82,7 +82,7 @@ function fixture() {
     rFQItem:{findMany:({where}) => {
       trace('items');
       assert.equal(where.rfqId,9);
-      return f.rfq.items.filter(x => where.id.in.includes(x.id));
+      return plain(f.rfq.items.filter(x => where.id.in.includes(x.id)));
     }},
     bulkImportBatch:{
       create:({data}) => {
@@ -94,13 +94,24 @@ function fixture() {
     },
     $transaction:async fn => {
       trace('begin');
-      const draft = plain(f.state);
+      let draft = plain(f.state);
       const tx = qualification(true);
       tx.$queryRaw = (parts,id) => {
+        const query=parts.join('?');
+        if(query.includes('FROM "User"')) {
+          assert.match(query,/WHERE "id" = [?] FOR SHARE/);
+          trace('tx.actor'); assert.equal(id,1);
+          return f.user ? [{...f.user}] : [];
+        }
+        if(query.includes('FROM "Supplier"')) {
+          assert.match(query,/WHERE "id" = [?] FOR SHARE/);
+          trace('tx.companyLock'); assert.equal(id,42);
+          return f.missingCompany ? [] : [{id}];
+        }
         trace('lock');
         assert.match(parts.join('?'),/FROM "RFQ".*FOR UPDATE/);
         assert.equal(id,9);
-        if (f.onLock) f.onLock();
+        if (f.onLock) { f.onLock(); draft=plain(f.state); }
         return [{id}];
       };
       tx.rFQ.update = ({where,data}) => {
@@ -132,13 +143,20 @@ function fixture() {
           draft.rows.push(plain(data));
         }
       };
-      tx.rFQItem={count:({where}) => {
+      tx.rFQItem={findMany:db.rFQItem.findMany,count:({where}) => {
         assert.equal(where.rfqId,9); return f.rfq.items.length;
       }};
       tx.rFQInvitation=invitation(draft,true);
-      tx.bulkImportBatch={updateMany:({where,data}) => {
+      tx.bulkImportBatch={
+        create:({data})=>{
+          trace('preview');
+          draft.batch={...plain(data),id:15,status:'PREVIEWED'};
+          return draft.batch;
+        },
+        findUnique:db.bulkImportBatch.findUnique,
+        updateMany:({where,data}) => {
         trace('tx.claim');
-        assert.deepEqual(plain(where),{id:15,status:'PREVIEWED'});
+        assert.deepEqual(plain(where),{id:15,status:'PREVIEWED',actorId:1,scopeId:42,kind:'QUOTE'});
         if (f.lostClaim || !match(draft.batch,where)) return {count:0};
         Object.assign(draft.batch,plain(data)); return {count:1};
       }};
