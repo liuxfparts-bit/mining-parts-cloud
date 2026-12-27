@@ -1,3 +1,4 @@
+import { latestQuoteVersions } from "@/lib/quote-lifecycle";
 import type { PartNumber, Quote, QuoteItem, RFQItem, Supplier } from "@prisma/client";
 
 /**
@@ -12,22 +13,23 @@ export type ComparisonItem = RFQItem & { partNumber?: PartNumber | null };
 
 /** 撤回报价与已驳回报价不再构成有效报价，不参与计数、排名或明细分项展示。 */
 export function isActiveQuote(quote: { status: string; businessAuthenticity: string }): boolean {
-  return quote.businessAuthenticity === "REAL" && (quote.status === "PENDING" || quote.status === "ACCEPTED");
+  return quote.businessAuthenticity === "REAL" && quote.status === "PENDING";
 }
 
 type QuoteParticipation = {
-  supplierId: number; status: string; businessAuthenticity: string;
+  supplierId: number; versionNo?: number; status: string; businessAuthenticity: string;
   unitPrice: number | null; items: { unitPrice: number | null }[];
 };
 
 /** Current and selected are separate; historical records remain accessible. */
 export function summarizeQuoteParticipation(rfq: { businessAuthenticity: string; status: string }, quotes: QuoteParticipation[]) {
   const current = new Set<number>(), historical = new Set<number>(), selected = new Set<number>();
+  const latest = new Set(latestQuoteVersions(quotes));
   if (rfq.businessAuthenticity === "REAL") for (const q of quotes) {
     if (q.businessAuthenticity !== "REAL") continue;
     historical.add(q.supplierId);
     if (q.status === "ACCEPTED") selected.add(q.supplierId);
-    if (q.status === "PENDING" && ["COLLECTING", "QUOTED"].includes(rfq.status) &&
+    if (latest.has(q) && q.status === "PENDING" && ["COLLECTING", "QUOTED"].includes(rfq.status) &&
         (q.unitPrice != null || q.items.some(x => x.unitPrice != null))) current.add(q.supplierId);
   }
   return { current: current.size, historical: historical.size, selected: selected.size };
@@ -35,7 +37,7 @@ export function summarizeQuoteParticipation(rfq: { businessAuthenticity: string;
 
 /** 供应商列组：有效报价的供应商（有 QuoteItem 单价或旧结构总价） */
 export function buildSupplierColumns(quotes: ComparisonQuote[]): { quoteId: number; name: string }[] {
-  return quotes
+  return latestQuoteVersions(quotes)
     .filter((q) => isActiveQuote(q))
     .filter((q) => q.items.some((x) => x.unitPrice != null) || q.unitPrice != null)
     .map((q) => ({ quoteId: q.id, name: q.supplier.shortName || q.supplier.name || "供应商" }));
@@ -49,7 +51,7 @@ export function buildQuoteMatrix(
   const matrix: Record<number, Record<number, QuoteItem | null>> = {};
   for (const item of items) {
     const row: Record<number, QuoteItem | null> = {};
-    for (const q of quotes) {
+    for (const q of latestQuoteVersions(quotes)) {
       const qi = q.items.find((x) => x.rfqItemId === item.id);
       row[q.id] = isActiveQuote(q) && qi && qi.unitPrice != null ? qi : null;
     }
@@ -71,7 +73,7 @@ export function buildItemRanks(
   const itemRanks: Record<number, Record<number, RankCell>> = {};
   for (const item of items) {
     const cells: { qId: number; price: number; currency: string }[] = [];
-    for (const q of quotes) {
+    for (const q of latestQuoteVersions(quotes)) {
       if (!isActiveQuote(q)) continue;
       const qi = q.items.find((x) => x.rfqItemId === item.id);
       if (qi?.unitPrice != null) cells.push({ qId: q.id, price: qi.unitPrice, currency: qi.currency || "CNY" });
@@ -97,7 +99,7 @@ export function buildItemRanks(
 /** 有效报价供应商数量（有 QuoteItem 单价或旧结构总价；撤回/驳回报价不计） */
 export function quotedSupplierCount(quotes: ComparisonQuote[]): number {
   const suppliers = new Set<number>();
-  for (const q of quotes) {
+  for (const q of latestQuoteVersions(quotes)) {
     if (!isActiveQuote(q)) continue;
     if (q.items.some((x) => x.unitPrice != null) || q.unitPrice != null) suppliers.add(q.supplierId);
   }
@@ -175,7 +177,7 @@ export function buildItemQuoteSummary(
 ): ItemQuoteSummary {
   const rows: Omit<ItemQuoteRow, "rank">[] = [];
 
-  for (const q of quotes) {
+  for (const q of latestQuoteVersions(quotes)) {
     if (!isActiveQuote(q)) continue;
     const qi = q.items.find((x) => x.rfqItemId === item.id);
     if (!qi || qi.unitPrice == null) continue;
@@ -251,7 +253,7 @@ export function pendingItemCount(items: ComparisonItem[], quotes: ComparisonQuot
 
 /** 仅含整单旧价格、没有 QuoteItem 的有效旧报价数量（无法拆到明细） */
 export function legacyWholeQuoteCount(quotes: ComparisonQuote[]): number {
-  return quotes.filter(
+  return latestQuoteVersions(quotes).filter(
     (q) => isActiveQuote(q) && q.items.length === 0 && q.unitPrice != null
   ).length;
 }

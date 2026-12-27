@@ -489,11 +489,22 @@ model Quote {
   validUntil           DateTime?
   status               String               @default("PENDING") // PENDING / ACCEPTED / REJECTED / WITHDRAWN
   businessAuthenticity BusinessAuthenticity @default(UNKNOWN)
+  versionNo            Int                  @default(1)
+  previousQuoteId      Int?
+  previousQuote        Quote?               @relation("QuoteVersionChain", fields: [previousQuoteId, rfqId, supplierId], references: [id, rfqId, supplierId], onDelete: Restrict, onUpdate: Restrict)
+  successor            Quote?               @relation("QuoteVersionChain")
+  resubmissionRequestId String?
+  resubmissionRequestHash String?
+  resubmittedByUserId  Int?
   items                QuoteItem[]
   createdAt            DateTime             @default(now())
   updatedAt            DateTime             @updatedAt
 
-  @@unique([rfqId, supplierId])
+  @@unique([rfqId, supplierId, versionNo], name: "Quote_rfqId_supplierId_versionNo_key")
+  @@unique([rfqId, supplierId, id], name: "Quote_rfqId_supplierId_id_key")
+  @@unique([previousQuoteId], name: "Quote_previousQuoteId_key")
+  @@unique([previousQuoteId, rfqId, supplierId], name: "Quote_previousQuoteId_rfqId_supplierId_key")
+  @@unique([supplierId, resubmissionRequestId], name: "Quote_supplierId_resubmissionRequestId_key")
   @@index([businessAuthenticity, createdAt])
 }
 

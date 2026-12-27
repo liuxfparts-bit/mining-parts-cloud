@@ -95,7 +95,7 @@ export default async function QuoteDetail({ params }: { params: { id: string } }
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-bold text-slate-800">报价详情</h1>
+        <h1 className="text-xl font-bold text-slate-800">报价详情 · V{quote.versionNo}</h1>
         <StatusBadge domain="quoteStatus" value={quote.status} showRawValue />
         {quote.status === "PENDING" && ["COLLECTING", "QUOTED"].includes(quote.rfq.status) && (
           <AcceptQuoteButton rfqId={quote.rfq.id} quoteId={quote.id} />
@@ -119,7 +119,7 @@ export default async function QuoteDetail({ params }: { params: { id: string } }
             ["交货地点", quote.rfq.deliveryLocation || "-"],
             ["期望交货", quote.rfq.deliveryDate ? new Date(quote.rfq.deliveryDate).toLocaleDateString("zh-CN") : "-"],
             ["贸易条款", quote.rfq.incoterm || "-"],
-            ["截止时间", quote.rfq.expiresAt ? new Date(quote.rfq.expiresAt).toLocaleString("zh-CN") : "-"],
+            ["截止时间", quote.rfq.expiresAt ? new Date(quote.rfq.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "（北京时间，历史时区未核实）" : "-"],
           ].map(([k, v]) => (
             <div key={k} className="flex justify-between gap-4 border-b border-slate-50 pb-2">
               <dt className="text-slate-500 shrink-0">{k}</dt>

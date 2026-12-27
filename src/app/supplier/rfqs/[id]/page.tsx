@@ -85,6 +85,8 @@ export default async function SupplierQuotePage({
       },
       quotes: {
         where: { supplierId },
+        orderBy: { versionNo: "desc" },
+        take: 1,
         select: {
           id: true,
           status: true,
@@ -175,7 +177,7 @@ export default async function SupplierQuotePage({
           <div>
             <span className="text-xs text-slate-400 block">报价截止</span>
             <span className="text-slate-700">
-              {rfq.expiresAt ? new Date(rfq.expiresAt).toLocaleString("zh-CN") : "长期有效"}
+              {rfq.expiresAt ? new Date(rfq.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "（北京时间，历史时区未核实）" : "长期有效"}
             </span>
           </div>
           <div>

@@ -99,6 +99,8 @@ export default async function QuotePage({
       },
       quotes: {
         where: { supplierId: user.supplierId },
+        orderBy: { versionNo: "desc" },
+        take: 1,
         select: {
           id: true,
           status: true,

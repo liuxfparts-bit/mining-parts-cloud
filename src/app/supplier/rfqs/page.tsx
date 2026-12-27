@@ -92,7 +92,7 @@ export default async function SupplierRfqs({
                   )}
                   {r._count.items > 0 && <span>{r._count.items} 项采购明细</span>}
                   <span>数量：{r.quantity} {r.unit}</span>
-                  {r.expiresAt && <span className="text-orange-600">截止：{new Date(r.expiresAt).toLocaleDateString("zh-CN")}</span>}
+                  {r.expiresAt && <span className="text-orange-600">截止：{new Date(r.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "（北京时间，历史时区未核实）"}</span>}
                 </div>
                 {SUPPLIER_BUYER_CONTACT_DISCLOSURE_APPROVED && r.contactName && (
                   <div className="text-xs text-gray-400 mt-1">采购方：{r.contactName}</div>

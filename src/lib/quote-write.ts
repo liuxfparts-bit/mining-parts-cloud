@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { resolveSupplierWriteAccess } from "@/lib/supplier-write-access";
 import { captureQuoteSession } from "@/lib/quote-session";
-import { quoteEditBlock } from "@/lib/quote-lifecycle";
+import { quoteEditBlock, QUOTE_RESUBMISSION_ENABLED } from "@/lib/quote-lifecycle";
 import { evaluateSupplierQuoteQualification, QuoteQualificationError } from "@/lib/quote-qualification";
 
 const expired = { ok: false, status: 401, code: "UNAUTHORIZED", message: "登录凭证已过期，请重新登录" } as const;
@@ -67,4 +67,34 @@ export function quoteLockTimeout(error: unknown): QuoteWriteConflict | undefined
 export function assertQuoteEditable(quote: { status: unknown } | null | undefined) {
   const block = quoteEditBlock(quote);
   if (block) throw new QuoteWriteConflict(block.code, block.error);
+}
+
+type QuoteTarget = { id: number; versionNo: number; status: string };
+export type OrdinaryQuoteBinding = { intent: "CREATE" | "UPDATE"; expectedQuoteId: number | null; expectedVersion: number | null };
+
+/** Legacy ordinary forms are safe only on the original, single-version series. */
+export function bindOrdinaryQuote(quote: QuoteTarget | null, input?: { intent?: unknown; expectedQuoteId?: unknown; expectedVersion?: unknown }): OrdinaryQuoteBinding {
+  if (input?.intent === "RESUBMIT" && !QUOTE_RESUBMISSION_ENABLED) throw new QuoteWriteConflict("QUOTE_RESUBMIT_DISABLED", "重新报价尚未开放");
+  const explicit = input && Object.values(input).some(value => value !== undefined && value !== null);
+  const binding: OrdinaryQuoteBinding = quote
+    ? { intent: "UPDATE", expectedQuoteId: quote.id, expectedVersion: quote.versionNo ?? 1 }
+    : { intent: "CREATE", expectedQuoteId: null, expectedVersion: null };
+  if (explicit) {
+    if (input.intent !== binding.intent ||
+        (input.expectedQuoteId == null || input.expectedQuoteId === "" ? null : Number(input.expectedQuoteId)) !== binding.expectedQuoteId ||
+        (input.expectedVersion == null || input.expectedVersion === "" ? null : Number(input.expectedVersion)) !== binding.expectedVersion) {
+      throw new QuoteWriteConflict("QUOTE_VERSION_CONFLICT", "报价目标已变化，请刷新或重新预览");
+    }
+  } else if (quote && (quote.versionNo ?? 1) !== 1) {
+    throw new QuoteWriteConflict("QUOTE_VERSION_CONFLICT", "历史请求缺少版本目标，请刷新或重新预览");
+  }
+  assertQuoteEditable(quote);
+  return binding;
+}
+
+export function assertOrdinaryQuoteBinding(quote: QuoteTarget | null, binding: OrdinaryQuoteBinding | undefined) {
+  if (!binding || !["CREATE", "UPDATE"].includes(binding.intent)) {
+    throw new QuoteWriteConflict("QUOTE_VERSION_CONFLICT", "预览缺少报价目标，请重新预览");
+  }
+  bindOrdinaryQuote(quote, binding);
 }

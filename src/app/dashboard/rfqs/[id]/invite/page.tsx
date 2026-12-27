@@ -139,7 +139,7 @@ export default async function InvitePage({
       approvedAt: true,
       approvedBy: true,
       memberLevel: true,
-      _count: { select: { quotes: { where: { businessAuthenticity: "REAL" } } } },
+      quotes: { where: { businessAuthenticity: "REAL" }, distinct: ["rfqId"], select: { rfqId: true } },
     },
     orderBy: { createdAt: "desc" },
     skip: (cur - 1) * PAGE_SIZE,
@@ -173,7 +173,7 @@ export default async function InvitePage({
     mainBusiness: s.mainBusiness,
     verified: s.verifiedStatus === "VERIFIED" && !!s.approvedAt && !!s.approvedBy,
     memberLevel: s.memberLevel,
-    quoteCount: s._count.quotes,
+    quoteCount: s.quotes.length,
   }));
 
   const myData = mySupplierList.map((s) => ({
@@ -202,7 +202,7 @@ export default async function InvitePage({
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <div><span className="text-gray-400 block text-xs">询价标题</span><b>{rfq.title}</b></div>
           <div><span className="text-gray-400 block text-xs">采购明细</span>{rfq._count.items} 项</div>
-          <div><span className="text-gray-400 block text-xs">截止时间</span>{rfq.expiresAt ? new Date(rfq.expiresAt).toLocaleDateString("zh-CN") : "未设置"}</div>
+          <div><span className="text-gray-400 block text-xs">截止时间</span>{rfq.expiresAt ? new Date(rfq.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "（北京时间，历史时区未核实）" : "未设置"}</div>
           <div><span className="text-gray-400 block text-xs">当前状态</span>{statusLabel("rfqStatus", rfq.status)}</div>
           <div><span className="text-gray-400 block text-xs">联系人</span>{rfq.contactName || "-"}</div>
         </div>

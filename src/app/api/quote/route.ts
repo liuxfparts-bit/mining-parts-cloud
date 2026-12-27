@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { markInvitationQuoted, markSupplierInvitationsQuoted } from "@/lib/rfq-invitation";
 import { canTransitionRfq } from "@/lib/rfq-lifecycle";
 import { writeBusinessEvent } from "@/lib/analytics";
-import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict, quoteLockTimeout, assertQuoteEditable } from "@/lib/quote-write";
+import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict, quoteLockTimeout, assertQuoteEditable, bindOrdinaryQuote, assertOrdinaryQuoteBinding } from "@/lib/quote-write";
 import { splitStoredUploadUrls, uploadPrincipal, uploadUrlsBelongToPrincipal } from "@/lib/upload-policy";
 import { quoteEditBlock } from "@/lib/quote-lifecycle";
 import { evaluateSupplierQuoteQualification, QuoteQualificationError } from "@/lib/quote-qualification";
@@ -80,8 +80,19 @@ export async function POST(req: NextRequest) {
   attachments = splitStoredUploadUrls(attachments);
   const previousQuote = await prisma.quote.findFirst({
     where: { rfqId, supplierId },
-    select: { attachments: true, status: true },
+    orderBy: { versionNo: "desc" },
+    select: { id: true, versionNo: true, attachments: true, status: true },
   });
+  let binding;
+  try {
+    binding = bindOrdinaryQuote(previousQuote, {
+      intent: formData.get("intent"), expectedQuoteId: formData.get("expectedQuoteId"),
+      expectedVersion: formData.get("expectedVersion"),
+    });
+  } catch (error) {
+    if (error instanceof QuoteWriteConflict) return NextResponse.json({ code: error.code, error: error.message }, { status: error.httpStatus });
+    throw error;
+  }
   const blocked = quoteEditBlock(previousQuote);
   if (blocked) return NextResponse.json(blocked, { status: 409 });
   const priorAttachmentValue = previousQuote?.attachments ?? null;
@@ -121,9 +132,9 @@ export async function POST(req: NextRequest) {
       const lockedRfq = await lockQuoteActor(tx, rfqId, access);
       const qtyMap = await recheckQuoteItems(tx, rfqId, dbItems);
       // The RFQ row lock serializes competing submissions; the migration's
-      // unique(rfqId,supplierId) is the independent database backstop.
-      const existing = await tx.quote.findFirst({ where: { rfqId, supplierId } });
-      assertQuoteEditable(existing);
+      // version/partial unique constraints are the independent database backstop.
+      const existing = await tx.quote.findFirst({ where: { rfqId, supplierId }, orderBy: { versionNo: "desc" } });
+      assertOrdinaryQuoteBinding(existing, binding);
       if ((existing?.attachments ?? null) !== priorAttachmentValue) {
         throw new QuoteWriteConflict("QUOTE_ATTACHMENT_CHANGED", "原报价附件已变更，请刷新后再提交");
       }

@@ -1,3 +1,4 @@
+import { latestQuoteVersions } from "@/lib/quote-lifecycle";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
@@ -100,6 +101,8 @@ export default async function RFQDetailPage({ params }: { params: { id: string }
           orderBy: { id: "asc" },
         })
       : [];
+  const currentQuotes = rfq.businessAuthenticity === "REAL" && ["COLLECTING", "QUOTED"].includes(rfq.status)
+    ? latestQuoteVersions(quotes).filter(q => q.businessAuthenticity === "REAL" && q.status === "PENDING") : [];
   const mySupplierId: number | null = isSupplier ? (activeMe!.supplierId as number) : null;
 
   // ===== 分项比价：同一 RFQItem + 同一币种才排名（升序），供应商视角不可见 =====
@@ -107,7 +110,7 @@ export default async function RFQDetailPage({ params }: { params: { id: string }
   const itemRanks: Record<number, Record<number, RankCell>> = {};
   for (const item of rfq.items) {
     const cells: { qId: number; price: number; currency: string }[] = [];
-    for (const q of quotes) {
+    for (const q of currentQuotes) {
       const qi = q.items.find((x) => x.rfqItemId === item.id);
       if (qi?.unitPrice != null) cells.push({ qId: q.id, price: qi.unitPrice, currency: qi.currency });
     }
@@ -126,7 +129,7 @@ export default async function RFQDetailPage({ params }: { params: { id: string }
     }
     itemRanks[item.id] = row;
   }
-  const quotedSuppliers = quotes.filter((q) => q.items.length > 0 || q.unitPrice != null).length;
+  const quotedSuppliers = currentQuotes.filter((q) => q.items.some(item => item.unitPrice != null) || q.unitPrice != null).length;
 
   function RankBadge({ rank }: { rank: number }) {
     if (rank === 1) return <span className="ml-1" title="价格第 1 名">🥇</span>;
@@ -156,7 +159,7 @@ export default async function RFQDetailPage({ params }: { params: { id: string }
             <div><span className="text-muted">发布：</span>{new Date(rfq.createdAt).toLocaleDateString("zh-CN")}</div>
             {safeText(rfq.deliveryLocation, 100) && <div><span className="text-muted">交货地：</span>{safeText(rfq.deliveryLocation, 100)}</div>}
             {rfq.incoterm && <div><span className="text-muted">贸易术语：</span>{rfq.incoterm}</div>}
-            {rfq.expiresAt && <div><span className="text-muted">到期：</span>{new Date(rfq.expiresAt).toLocaleDateString("zh-CN")}</div>}
+            {rfq.expiresAt && <div><span className="text-muted">到期：</span>{new Date(rfq.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "（北京时间，历史时区未核实）"}</div>}
           </div>
 
           {/* 采购明细（多 Item） */}
@@ -217,19 +220,19 @@ export default async function RFQDetailPage({ params }: { params: { id: string }
         </div>
 
         {/* 报价汇总（仅采购方/管理员/访客可见，供应商已隔离） */}
-        {!isSupplier && quotes.length > 0 && (
+        {!isSupplier && currentQuotes.length > 0 && (
           <div className="bg-white border border-line rounded-lg p-5 mb-6">
             <h2 className="text-xl font-bold mb-3">报价汇总</h2>
             <p className="text-xs text-muted mb-3">
               总项目 {rfq.items.length} 项 · 已报价供应商 {quotedSuppliers} 家
             </p>
             <div className="space-y-2">
-              {quotes.map((q) => {
+              {currentQuotes.map((q) => {
                 const hasItems = q.items.length > 0;
                 const legacyPrice = !hasItems && q.unitPrice != null ? q.unitPrice : null;
                 return (
                   <div key={q.id} className="flex justify-between items-center border border-line rounded-lg px-4 py-2.5 text-sm">
-                    <span className="font-bold">{q.supplier.shortName || q.supplier.name}</span>
+                    <span className="font-bold">{q.supplier.shortName || q.supplier.name} · V{q.versionNo}</span>
                     <span className="text-xs">
                       {legacyPrice != null ? (
                         <span className="text-muted">历史总价：{q.currency} {legacyPrice.toLocaleString()}</span>
@@ -251,7 +254,7 @@ export default async function RFQDetailPage({ params }: { params: { id: string }
         )}
 
         {/* 分项比价表（仅采购方/管理员/访客可见，供应商已隔离） */}
-        {!isSupplier && quotes.length > 0 && (
+        {!isSupplier && currentQuotes.length > 0 && (
           <div className="bg-white border border-line rounded-lg p-5 mb-6 overflow-x-auto">
             <h2 className="text-xl font-bold mb-1">分项比价</h2>
             <p className="text-xs text-muted mb-4">
@@ -264,7 +267,7 @@ export default async function RFQDetailPage({ params }: { params: { id: string }
                   <th className="py-2 px-2">件号</th>
                   <th className="py-2 px-2">配件名称</th>
                   <th className="py-2 px-2">数量</th>
-                  {quotes.map((q) => (
+                  {currentQuotes.map((q) => (
                     <th key={q.id} className="py-2 px-2 whitespace-nowrap">
                       {q.supplier.shortName || q.supplier.name}
                     </th>
@@ -282,7 +285,7 @@ export default async function RFQDetailPage({ params }: { params: { id: string }
                       <td className="py-2 px-2 font-mono text-xs">{item.partNumberStr || item.partNumber?.number || "—"}</td>
                       <td className="py-2 px-2 text-xs">{item.productName || "—"}</td>
                       <td className="py-2 px-2 whitespace-nowrap text-xs">{item.quantity} {item.unit}</td>
-                      {quotes.map((q) => {
+                      {currentQuotes.map((q) => {
                         const c = row[q.id];
                         if (!c) return <td key={q.id} className="py-2 px-2 text-xs text-muted">—</td>;
                         return (

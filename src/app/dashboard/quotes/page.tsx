@@ -148,7 +148,7 @@ export default async function BuyerQuotes({
                         </td>
                         <td className="px-4 py-3 text-slate-500">{qt.currency || "CNY"}</td>
                         <td className="px-4 py-3">
-                          <StatusBadge domain="quoteStatus" value={qt.status} showRawValue />
+                          <StatusBadge domain="quoteStatus" value={qt.status} showRawValue /> <span className="text-xs text-slate-400">V{qt.versionNo}</span>
                         </td>
                         <td className="px-4 py-3 text-slate-400 text-xs whitespace-nowrap">
                           {new Date(qt.createdAt).toLocaleString("zh-CN")}
@@ -181,7 +181,7 @@ export default async function BuyerQuotes({
                         {qt.rfq?.rfqNo || `#${qt.rfqId}`}
                       </div>
                     </div>
-                    <StatusBadge domain="quoteStatus" value={qt.status} showRawValue />
+                    <StatusBadge domain="quoteStatus" value={qt.status} showRawValue /> <span className="text-xs text-slate-400">V{qt.versionNo}</span>
                   </div>
                   <div className="mt-2 text-sm text-slate-600">
                     供应商：<span className="font-medium">{qt.supplier?.name || "外部供应商"}</span>

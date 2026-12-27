@@ -15,7 +15,7 @@ export default async function Page({ searchParams }: { searchParams: { rfqId?: s
   const rfq = await prisma.rFQ.findUnique({ where: { id: rfqId } });
   if (!rfq || !canSupplierOperateRfq(rfq, actor.supplierId)) notFound();
   const qualification = await evaluateSupplierQuoteQualification({ supplierId: actor.supplierId, rfq });
-  const quote = await prisma.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId }, select: { id: true, status: true } });
+  const quote = await prisma.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId }, orderBy: { versionNo: "desc" }, select: { id: true, status: true } });
   const blocked = quoteEditBlock(quote);
   const p = `?rfqId=${rfqId}`;
   return <main className="container mx-auto px-6 py-10">

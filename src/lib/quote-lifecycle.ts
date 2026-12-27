@@ -31,3 +31,22 @@ export function quoteEditBlock(quote: { status: unknown } | null | undefined) {
     ? { code: "QUOTE_WITHDRAWN", error: "报价已撤回，历史报价与附件保留；当前不能重新提交或修改。" }
     : { code: "QUOTE_NOT_EDITABLE", error: "该报价已处于不可编辑状态，不能修改或重新提交。" };
 }
+
+/** READ phase is deliberately closed, independent of environment variables. */
+export const QUOTE_RESUBMISSION_ENABLED = false;
+
+/** Latest is determined before status/authenticity filtering. Never revive an older row. */
+export function latestQuoteVersions<T extends { supplierId: number; rfqId?: number; versionNo?: number }>(quotes: readonly T[]): T[] {
+  const latest = new Map<string, T>();
+  const ambiguous = new Set<string>();
+  for (const quote of quotes) {
+    const key = `${quote.rfqId ?? ""}:${quote.supplierId}`;
+    const prior = latest.get(key);
+    // Older read DTOs omit the field; persisted rows always have the database default.
+    const version = quote.versionNo ?? 1;
+    if (!Number.isSafeInteger(version) || version < 1) ambiguous.add(key);
+    if (!prior || version > (prior.versionNo ?? 1)) latest.set(key, quote);
+    else if (version === (prior.versionNo ?? 1) && quote.versionNo !== undefined && prior.versionNo !== undefined) ambiguous.add(key);
+  }
+  return [...latest].filter(([key]) => !ambiguous.has(key)).map(([, quote]) => quote);
+}

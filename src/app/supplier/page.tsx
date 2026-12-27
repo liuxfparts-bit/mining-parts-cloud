@@ -89,9 +89,10 @@ export default async function SupplierHome() {
   const startOfMonth = new Date();
   startOfMonth.setDate(1);
   startOfMonth.setHours(0, 0, 0, 0);
-  const quotedThisMonth = await prisma.quote.count({
+  const quotedThisMonth = (await prisma.quote.findMany({
     where: { supplierId: supplier.id, createdAt: { gte: startOfMonth } },
-  });
+    distinct: ["rfqId"], select: { rfqId: true },
+  })).length;
 
   // 资料完整度
   const fields = [
@@ -121,6 +122,7 @@ export default async function SupplierHome() {
     (
       await prisma.quote.findMany({
         where: { supplierId: supplier.id, rfqId: { in: recentRfqIds } },
+        distinct: ["rfqId"],
         select: { rfqId: true },
       })
     ).map((q) => q.rfqId),
@@ -288,7 +290,7 @@ export default async function SupplierHome() {
                           {r._count.items > 0 ? `${r._count.items} 项明细` : `${r.quantity} ${r.unit}`}
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-400 whitespace-nowrap">
-                          {r.expiresAt ? new Date(r.expiresAt).toLocaleDateString("zh-CN") : "长期有效"}
+                          {r.expiresAt ? new Date(r.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "（北京时间，历史时区未核实）" : "长期有效"}
                         </td>
                         <td className="px-4 py-3">
                           {quoted ? (
@@ -363,7 +365,7 @@ export default async function SupplierHome() {
                     <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-2">
                       <span className="font-mono">{inv.rfq?.rfqNo || `#${inv.rfqId}`}</span>
                       {inv.rfq?.expiresAt && (
-                        <span>截止 {new Date(inv.rfq.expiresAt).toLocaleDateString("zh-CN")}</span>
+                        <span>截止 {new Date(inv.rfq.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "（北京时间，历史时区未核实）"}</span>
                       )}
                     </div>
                     <div className="text-[11px] mt-1.5 text-blue-600">去响应 →</div>

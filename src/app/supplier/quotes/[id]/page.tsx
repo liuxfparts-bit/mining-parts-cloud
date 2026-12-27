@@ -94,7 +94,7 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
         <h1 className="text-xl font-bold mt-1 flex items-center gap-2 flex-wrap">
           报价详情
           <StatusBadge domain="quoteStatus" value={quote.status} showRawValue />
-        </h1>
+         · V{quote.versionNo}</h1>
         <p className="text-xs font-mono text-slate-400 mt-0.5">
           {quote.rfq.rfqNo || `#${quote.rfq.id}`} · {quote.rfq.title}
         </p>
@@ -116,7 +116,7 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
           <div>
             <span className="text-xs text-slate-400 block">报价截止</span>
             <span className="text-slate-700">
-              {quote.rfq.expiresAt ? new Date(quote.rfq.expiresAt).toLocaleString("zh-CN") : "长期有效"}
+              {quote.rfq.expiresAt ? new Date(quote.rfq.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "（北京时间，历史时区未核实）" : "长期有效"}
             </span>
           </div>
           <div>

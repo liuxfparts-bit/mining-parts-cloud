@@ -177,7 +177,7 @@ export default async function SupplierQuotes({
                       {new Date(qo.createdAt).toLocaleString("zh-CN")}
                     </td>
                     <td className="px-4 py-3">
-                      <StatusBadge domain="quoteStatus" value={qo.status} showRawValue />
+                      <StatusBadge domain="quoteStatus" value={qo.status} showRawValue /> <span className="text-xs text-slate-400">V{qo.versionNo}</span>
                     </td>
                     <td className="px-4 py-3">
                       <Link

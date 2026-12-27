@@ -1,3 +1,4 @@
+import { latestQuoteVersions } from "@/lib/quote-lifecycle";
 export const dynamic = "force-dynamic";
 
 import Link from "next/link";
@@ -50,30 +51,25 @@ export default async function BuyerSuppliers({
     }),
   };
 
-  const grouped = await prisma.quote.groupBy({
-    by: ["supplierId"],
-    where: quoteWhere,
-    _count: { _all: true },
-    _max: { createdAt: true },
+  const quotes = await prisma.quote.findMany({
+    where: { ...quoteWhere, businessAuthenticity: undefined },
+    select: { supplierId: true, rfqId: true, versionNo: true, status: true, businessAuthenticity: true,
+      unitPrice: true, items: { select: { unitPrice: true } }, createdAt: true,
+      rfq: { select: { status: true, businessAuthenticity: true } } },
   });
-
-  // 活跃 REAL 报价（待处理/已接受）统计，用于“报价处理中/历史记录”状态
-  const activeGrouped = await prisma.quote.groupBy({
-    by: ["supplierId"],
-    where: { ...quoteWhere, status: { in: ["PENDING", "ACCEPTED"] } },
-    _count: { _all: true },
-  });
-  const activeMap = new Map(activeGrouped.map((g) => [g.supplierId, g._count._all]));
-
-  const suppliersWithMeta = grouped
-    .filter((g) => g.supplierId != null)
-    .map((g) => ({
-      supplierId: g.supplierId as number,
-      count: g._count._all,
-      lastAt: g._max.createdAt,
-      activeCount: activeMap.get(g.supplierId as number) || 0,
-    }))
-    .filter((s) => (statusFilter === "ALL" ? true : statusFilter === "ACTIVE" ? s.activeCount > 0 : s.activeCount === 0))
+  const metas = new Map<number, { supplierId: number; count: number; activeCount: number; selectedCount: number; versions: number; lastAt: Date | null }>();
+  for (const supplierId of new Set(quotes.filter(q => q.businessAuthenticity === "REAL").map(q => q.supplierId))) {
+    const rows = quotes.filter(q => q.supplierId === supplierId);
+    const historical = rows.filter(q => q.businessAuthenticity === "REAL");
+    const latest = latestQuoteVersions(rows);
+    metas.set(supplierId, { supplierId, count: new Set(historical.map(q => q.rfqId)).size,
+      activeCount: latest.filter(q => q.businessAuthenticity === "REAL" && q.rfq.businessAuthenticity === "REAL" && ["COLLECTING", "QUOTED"].includes(q.rfq.status) && q.status === "PENDING" && (q.unitPrice != null || q.items.some(i => i.unitPrice != null))).length,
+      selectedCount: historical.filter(q => q.status === "ACCEPTED").length,
+      versions: rows.length,
+      lastAt: historical.reduce<Date | null>((date, q) => !date || q.createdAt > date ? q.createdAt : date, null) });
+  }
+  const suppliersWithMeta = [...metas.values()]
+    .filter(s => statusFilter === "ALL" || (statusFilter === "ACTIVE" ? s.activeCount > 0 : s.activeCount === 0))
     .sort((a, b) => (b.lastAt?.getTime() || 0) - (a.lastAt?.getTime() || 0));
 
   const total = suppliersWithMeta.length;
@@ -168,10 +164,10 @@ export default async function BuyerSuppliers({
                   <div className="mt-3 grid grid-cols-3 gap-2 text-center">
                     <div className="bg-slate-50 rounded-lg py-2">
                       <div className="text-base font-bold text-slate-800">{pm.count}</div>
-                      <div className="text-[10px] text-slate-400">真实报价次数</div>
+                      <div className="text-[10px] text-slate-400">曾报价询价数</div>
                     </div>
                     <div className="bg-slate-50 rounded-lg py-2">
-                      <div className="text-base font-bold text-slate-800">{pm.activeCount}</div>
+                      <div className="text-base font-bold text-slate-800">{pm.activeCount}</div><div className="text-[10px] text-slate-400">已选定 {pm.selectedCount} · {pm.versions} 个版本</div>
                       <div className="text-[10px] text-slate-400">进行中</div>
                     </div>
                     <div className="bg-slate-50 rounded-lg py-2">
@@ -227,7 +223,7 @@ export default async function BuyerSuppliers({
                         {sp.name}
                       </Link>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        报价 {pm.count} 次 · 最近 {pm.lastAt ? new Date(pm.lastAt).toLocaleDateString("zh-CN") : "-"}
+                        曾报价 {pm.count} 个询价 · 当前 {pm.activeCount} · 已选定 {pm.selectedCount} · {pm.versions} 个版本 · 最近 {pm.lastAt ? new Date(pm.lastAt).toLocaleDateString("zh-CN") : "-"}
                       </div>
                     </div>
                     <span

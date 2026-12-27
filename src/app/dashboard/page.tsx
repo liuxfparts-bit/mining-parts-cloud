@@ -1,3 +1,4 @@
+import { summarizeQuoteParticipation } from "@/lib/rfq-comparison";
 export const dynamic = "force-dynamic";
 
 import Link from "next/link";
@@ -63,6 +64,8 @@ export default async function BuyerDashboard() {
       status: true,
       createdAt: true,
       expiresAt: true,
+      businessAuthenticity: true,
+      quotes: { select: { supplierId: true, versionNo: true, status: true, businessAuthenticity: true, unitPrice: true, items: { select: { unitPrice: true } } } },
       _count: { select: { items: true, quotes: true } },
     },
     orderBy: { createdAt: "desc" },
@@ -236,7 +239,7 @@ export default async function BuyerDashboard() {
                         </td>
                         <td className="px-4 py-2.5 font-medium text-slate-700 max-w-[200px] truncate">{r.title}</td>
                         <td className="px-4 py-2.5 text-center text-slate-500">{r._count.items} 项</td>
-                        <td className="px-4 py-2.5 text-center text-slate-500">{r._count.quotes} 家</td>
+                        <td className="px-4 py-2.5 text-center text-slate-500">{summarizeQuoteParticipation(r, r.quotes).current} 家</td>
                         <td className="px-4 py-2.5">
                           <StatusBadge domain="rfqStatus" value={r.status} showRawValue />
                         </td>

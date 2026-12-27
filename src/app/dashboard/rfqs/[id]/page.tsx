@@ -1,3 +1,4 @@
+import { latestQuoteVersions } from "@/lib/quote-lifecycle";
 export const dynamic = "force-dynamic";
 
 import Link from "next/link";
@@ -125,7 +126,7 @@ export default async function BuyerRfqDetail({
 
   const totalItems = items.length;
   const operatingQuotes = rfqBase.businessAuthenticity === "REAL" ? quotes.filter(q => q.businessAuthenticity === "REAL") : [];
-  const comparisonQuotes = operatingQuotes.filter(q => q.status !== "PENDING" || ["COLLECTING", "QUOTED"].includes(rfqBase.status));
+  const comparisonQuotes = rfqBase.businessAuthenticity === "REAL" && ["COLLECTING", "QUOTED"].includes(rfqBase.status) ? latestQuoteVersions(quotes).filter(q => q.businessAuthenticity === "REAL" && q.status === "PENDING") : [];
   const pendingItems = pendingItemCount(items, comparisonQuotes);
   const participation = summarizeQuoteParticipation(rfqBase, quotes);
   const shareLink = supplierRfqLink(rfqBase);
@@ -244,7 +245,7 @@ export default async function BuyerRfqDetail({
           {rfqBase.expiresAt && (
             <div>
               <span className="block text-xs text-gray-400">截止时间</span>
-              <span className="text-gray-700">{new Date(rfqBase.expiresAt).toLocaleDateString("zh-CN")}</span>
+              <span className="text-gray-700">{new Date(rfqBase.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "（北京时间，历史时区未核实）"}</span>
             </div>
           )}
         </div>
@@ -270,9 +271,9 @@ export default async function BuyerRfqDetail({
       />
 
       {operatingQuotes.length > 0 && <div className="mb-4 rounded-lg border bg-white p-4">
-        <h2 className="font-bold mb-2">历史报价记录</h2>
+        <h2 className="font-bold mb-2">历史报价记录（{quotes.length} 个版本）</h2>
         {operatingQuotes.map(q => <div key={q.id} className="flex flex-wrap gap-2 text-sm py-1">
-          <Link href={`/dashboard/quotes/${q.id}`} className="text-blue-600 underline">{q.supplier.shortName || q.supplier.name}</Link>
+          <Link href={`/dashboard/quotes/${q.id}`} className="text-blue-600 underline">{q.supplier.shortName || q.supplier.name} · V{q.versionNo}</Link>
           <StatusBadge domain="quoteStatus" value={q.status} showRawValue />
         </div>)}
       </div>}

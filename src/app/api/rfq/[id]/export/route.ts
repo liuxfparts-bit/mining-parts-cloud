@@ -1,3 +1,4 @@
+import { latestQuoteVersions } from "@/lib/quote-lifecycle";
 import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { auth } from "@/lib/auth";
@@ -70,15 +71,21 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 
   const items = rfq.items as ComparisonItem[];
   const allQuotes = rfq.quotes as ComparisonQuote[];
-  const colQuotes = allQuotes.filter(
-    (q) => q.items.some((x) => x.unitPrice != null) || q.unitPrice != null
+  const colQuotes = (rfq.businessAuthenticity === "REAL" && ["COLLECTING", "QUOTED"].includes(rfq.status) ? latestQuoteVersions(allQuotes) : []).filter(
+    (q) => q.businessAuthenticity === "REAL" && q.status === "PENDING" && (q.items.some((x) => x.unitPrice != null) || q.unitPrice != null)
   );
-  if (colQuotes.length === 0) {
-    return NextResponse.json({ success: false, code: "NO_QUOTES", message: "该询价暂无供应商报价" }, { status: 400 });
+  const formalQuotes = rfq.businessAuthenticity === "REAL" ? allQuotes.filter(q => q.businessAuthenticity === "REAL") : [];
+  // Admin audit access stays separate from formal business quotations.
+  const auditQuotes = isAdmin ? allQuotes.filter(q => rfq.businessAuthenticity !== "REAL" || q.businessAuthenticity !== "REAL") : [];
+  if (formalQuotes.length === 0 && auditQuotes.length === 0) {
+    return NextResponse.json({ success: false, code: "NO_QUOTES", message: "该询价尚未收到可导出的正式报价记录" }, { status: 400 });
   }
+  const selectedQuotes = rfq.status === "SELECTED" ? formalQuotes.filter(q => q.status === "ACCEPTED") : [];
+  const currentIds = new Set(colQuotes.map(q => q.id));
+  const selectedIds = new Set(selectedQuotes.map(q => q.id));
 
-  const supplierCols = buildSupplierColumns(colQuotes);
-  const matrix = buildQuoteMatrix(items, allQuotes);
+  const supplierCols = buildSupplierColumns(colQuotes).map(sc => ({ ...sc, name: `${sc.name} · V${colQuotes.find(q => q.id === sc.quoteId)!.versionNo}` }));
+  const matrix = buildQuoteMatrix(items, colQuotes);
   const totalItems = items.length;
   const lastCol = BASE_HEADER.length + supplierCols.length * FIELD_GROUP.length;
 
@@ -104,7 +111,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   // 标题行 + 导出时间行
   const titleRow = ws1.addRow([`${rfq.rfqNo || `RFQ-${rfq.id}`} 报价比较`]);
   titleRow.getCell(1).font = { bold: true, size: 14 };
-  ws1.addRow([`导出时间：${new Date().toISOString().slice(0, 10)}`]);
+  ws1.addRow([`导出时间：${new Date().toISOString().slice(0, 10)}${colQuotes.length === 0 ? "；无当前参与比价报价；请查看已选定或历史记录" : ""}`]);
   // 第一层表头：采购需求信息 + 每个供应商一组
   ws1.addRow([
     ...BASE_HEADER.map(() => "采购需求信息"),
@@ -219,7 +226,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     const completeText = q.totalAmount != null ? `${currencySet[0] || q.currency || "CNY"} ${q.totalAmount.toFixed(2)}` : "未完成/未报价";
     const validText = q.validUntil ? new Date(q.validUntil).toISOString().slice(0, 10) : "未声明";
     ws3.addRow([
-      q.supplier.shortName || q.supplier.name || "",
+      `${q.supplier.shortName || q.supplier.name || ""} · V${q.versionNo}`,
       cnt,
       totalItems,
       coverage,
@@ -233,6 +240,44 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   }
   ws3.autoFilter = { from: { row: 1, column: 1 }, to: { row: ws3.rowCount, column: 10 } };
 
+  const history = workbook.addWorksheet("报价版本记录");
+  history.addRow(["报价ID", "供应商", "版本", "前序报价ID", "状态", "导出分类", "业务真实性"]);
+  for (const q of [...formalQuotes, ...auditQuotes]) history.addRow([
+    q.id, q.supplier.shortName || q.supplier.name, q.versionNo, q.previousQuoteId, q.status,
+    auditQuotes.includes(q) ? "审计记录（非经营）" : currentIds.has(q.id) ? "当前比价" : selectedIds.has(q.id) ? "已选定（不参与当前比价）" : "历史记录（不参与当前比价）",
+    q.businessAuthenticity,
+  ]);
+
+  // Preserve stored facts, including legacy whole-quote prices. No item split or
+  // total is inferred; line currencies and quantities remain on their own rows.
+  const addQuoteDetails = (name: string, quotes: ComparisonQuote[]) => {
+    if (quotes.length === 0) return;
+    const sheet = workbook.addWorksheet(name);
+    sheet.addRow([
+      "报价ID", "版本", "前序报价ID", "供应商", "状态", "报价原总额", "报价原币种", "报价原数量", "旧整单单价（不拆分）",
+      "询价明细ID", "件号", "原明细数量", "原明细单价", "原明细币种", "明细MOQ", "明细交期", "明细库存状态", "明细质量等级", "明细备注",
+      "报价MOQ", "报价交期", "报价库存状态", "质保", "付款条件", "贸易条款", "报价备注", "报价有效期", "询价期望交货时间", "询价交货地点", "原报价创建时间",
+    ]);
+    const dateValue = (value: Date | null) => value ? value.toISOString() : null;
+    for (const q of quotes) for (const qi of q.items.length ? q.items : [null]) {
+      const item = qi ? items.find(item => item.id === qi.rfqItemId) : null;
+      sheet.addRow([
+        q.id, q.versionNo, q.previousQuoteId, q.supplier.shortName || q.supplier.name, q.status,
+        q.totalAmount, q.currency, q.quantity, q.unitPrice,
+        qi?.rfqItemId ?? null, item?.partNumberStr ?? item?.partNumber?.number ?? null,
+        qi?.quantity ?? null, qi?.unitPrice ?? null, qi?.currency ?? null, qi?.moq ?? null, qi?.leadTime ?? null,
+        qi?.stockStatus ?? null, qi?.quality ?? null, qi?.remarks ?? null,
+        q.moq, q.leadTime, q.stockStatus, q.warranty, q.paymentTerms, q.incoterm, q.remarks, dateValue(q.validUntil),
+        dateValue(rfq.deliveryDate), rfq.deliveryLocation, dateValue(q.createdAt),
+      ]);
+      sheet.lastRow!.getCell(11).numFmt = "@";
+    }
+    sheet.getRow(1).font = { bold: true };
+    sheet.views = [{ state: "frozen", ySplit: 1 }];
+  };
+  addQuoteDetails("已选定报价（不参与当前比价）", selectedQuotes);
+  addQuoteDetails("历史报价明细（不参与当前比价）", formalQuotes.filter(q => !currentIds.has(q.id) && !selectedIds.has(q.id)));
+  addQuoteDetails("审计报价明细（非经营）", auditQuotes);
   const buf = await workbook.xlsx.writeBuffer();
 
   // 文件名：rfqNo 已含 RFQ- 前缀（如 RFQ-20260916-003），不再重复拼接 RFQ-

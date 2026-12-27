@@ -342,6 +342,8 @@ export const RFQ_DETAIL_BASE_SELECT = {
 
 export const RFQ_QUOTE_VIEW_SELECT = {
   id: true,
+  versionNo: true,
+  businessAuthenticity: true,
   supplierId: true,
   status: true,
   quotedCount: true,

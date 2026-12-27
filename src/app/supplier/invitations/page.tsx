@@ -1,3 +1,4 @@
+import { summarizeQuoteParticipation } from "@/lib/rfq-comparison";
 export const dynamic = "force-dynamic";
 
 import { auth } from "@/lib/auth";
@@ -53,6 +54,8 @@ export default async function SupplierInvitationsPage({
           contactEmail: true,
           contactPhone: true,
           userID: true,
+          businessAuthenticity: true,
+          quotes: { select: { supplierId: true, versionNo: true, status: true, businessAuthenticity: true, unitPrice: true, items: { select: { unitPrice: true } } } },
           _count: { select: { items: true, quotes: true } },
         },
       },
@@ -122,7 +125,7 @@ export default async function SupplierInvitationsPage({
                       </div>
                     )}
                     <div className="text-xs text-gray-400 mt-0.5">
-                      {inv.rfq._count.items} 个采购项目 · 当前报价 {inv.rfq._count.quotes} 家 · 邀请时间{" "}
+                      {inv.rfq._count.items} 个采购项目 · 当前报价 {summarizeQuoteParticipation(inv.rfq, inv.rfq.quotes).current} 家 · 邀请时间{" "}
                       {inv.invitedAt.toLocaleString("zh-CN")}
                       {inv.rfq.expiresAt ? ` · 截止 ${inv.rfq.expiresAt.toLocaleString("zh-CN")}` : ""}
                     </div>

@@ -78,7 +78,7 @@ export default async function RFQListPage({
       where,
       select: {
         ...RFQ_PUBLIC_LIST_SELECT,
-        _count: { select: { quotes: { where: { businessAuthenticity: "REAL" } } } },
+        quotes: { where: { businessAuthenticity: "REAL" }, distinct: ["supplierId"], select: { supplierId: true } },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * pageSize,
@@ -88,7 +88,7 @@ export default async function RFQListPage({
 
   const rfqs = rows.map((row) => ({
     ...toPublicRfqListItem(row),
-    quoteCount: row._count.quotes,
+    quoteCount: row.quotes.length,
   }));
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));

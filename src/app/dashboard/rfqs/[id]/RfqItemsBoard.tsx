@@ -1,5 +1,7 @@
 "use client";
 
+import { latestQuoteVersions } from "@/lib/quote-lifecycle";
+
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { isActiveQuote, buildItemQuoteSummary, legacyWholeQuoteCount, pendingItemCount, type ComparisonItem, type ComparisonQuote } from "@/lib/rfq-comparison";
@@ -27,6 +29,7 @@ export default function RfqItemsBoard({
   shareUrl: string | null;
   shareNote: string | null;
 }) {
+  quotes = useMemo(() => ["COLLECTING", "QUOTED"].includes(rfqStatus) ? latestQuoteVersions(quotes) : [], [quotes, rfqStatus]);
   const pending = pendingItemCount(items, quotes);
   const legacy = legacyWholeQuoteCount(quotes);
   const withdrawn = quotes.filter(

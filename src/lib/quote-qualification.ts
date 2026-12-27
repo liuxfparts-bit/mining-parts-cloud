@@ -121,3 +121,16 @@ export async function evaluateSupplierQuoteQualification(params: {
 
   return { ok: true };
 }
+
+/** Call only after the RFQ lock, with clock_timestamp(); never infer legacy provenance. */
+export function evaluateResubmissionCutoff(expiresAt: Date | null,
+    provenance: "EXPLICIT_UTC_CONVENTION" | "UNKNOWN_LEGACY" | null, lockedNow: Date) {
+  if (expiresAt === null) return { ok: true, code: "ALLOW_NULL_BY_STATE" };
+  if (provenance !== "EXPLICIT_UTC_CONVENTION" || !Number.isFinite(expiresAt.getTime())) {
+    console.warn("QUOTE_RESUBMIT_AMBIGUOUS_TIMEZONE");
+    return { ok: false, code: "DENY_AMBIGUOUS_TIMEZONE" };
+  }
+  return Number.isFinite(lockedNow.getTime()) && lockedNow.getTime() < expiresAt.getTime()
+    ? { ok: true, code: "ALLOW_BEFORE_DEADLINE" }
+    : { ok: false, code: "DENY_AT_OR_AFTER_DEADLINE" };
+}

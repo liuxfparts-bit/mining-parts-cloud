@@ -325,11 +325,12 @@ export async function recommendSuppliersForRFQ(rfqId: number, limit = 20): Promi
   const observedSupplierIds = new Set(observedQuotes.map((q) => q.supplierId));
 
   const quoteCounts = await prisma.quote.groupBy({
-    by: ["supplierId"],
+    by: ["supplierId", "rfqId"],
     where: { supplierId: { in: candidateIds }, businessAuthenticity: "REAL" },
     _count: { _all: true },
   });
-  const qcMap = new Map(quoteCounts.map((q) => [q.supplierId, q._count._all]));
+  const qcMap = new Map<number, number>();
+  for (const quote of quoteCounts) qcMap.set(quote.supplierId, (qcMap.get(quote.supplierId) ?? 0) + 1);
 
   const scored: RecommendedSupplier[] = candidates.map((s) => {
     const trustTier: CapabilityTrustTier = trustedSupplierIds.has(s.id)

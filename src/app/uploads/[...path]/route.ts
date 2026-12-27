@@ -130,10 +130,20 @@ async function canReadQuoteUpload(url: string, reader: Reader | null): Promise<b
   if (!reader) return false;
   if (reader.role === "ADMIN") return true;
 
+  // Bind URL as a value. JSON membership is exact and has no fuzzy candidate limit.
+  // Malformed legacy JSON fails closed; no historical row or link is rewritten.
+  const matches = await prisma.$queryRaw<{ id: number }[]>`
+    SELECT q."id" FROM "Quote" q JOIN "RFQ" r ON r."id" = q."rfqId"
+    WHERE (r."userID" = ${reader.id} OR
+      (${reader.role} = 'SUPPLIER' AND q."supplierId" = ${reader.supplierId}))
+      AND CASE WHEN q."attachments" IS JSON ARRAY
+        THEN q."attachments"::jsonb ? ${url}
+        WHEN left(ltrim(q."attachments"), 1) = '[' THEN false
+        ELSE EXISTS (SELECT 1 FROM unnest(string_to_array(q."attachments", ',')) ref
+          WHERE btrim(ref) = ${url}) END`;
   const quotes = await prisma.quote.findMany({
-    where: { attachments: { contains: url } },
+    where: { id: { in: matches.map(quote => quote.id) } },
     select: { supplierId: true, attachments: true, rfq: { select: RFQ_REF_SELECT } },
-    take: 20,
   });
   for (const quote of quotes) {
     if (!uploadRefListed(quote.attachments, url)) continue;

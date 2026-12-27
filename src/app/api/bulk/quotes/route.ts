@@ -7,7 +7,7 @@ import { canSupplierOperateRfq } from "@/lib/rfq-operating";
 import { markSupplierInvitationsQuoted } from "@/lib/rfq-invitation";
 import { quoteEditBlock } from "@/lib/quote-lifecycle";
 import { evaluateSupplierQuoteQualification, QuoteQualificationError, BatchConcurrentConfirmError } from "@/lib/quote-qualification";
-import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict, quoteLockTimeout, assertQuoteEditable } from "@/lib/quote-write";
+import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict, quoteLockTimeout, assertQuoteEditable, bindOrdinaryQuote, assertOrdinaryQuoteBinding, OrdinaryQuoteBinding } from "@/lib/quote-write";
 
 export const dynamic = "force-dynamic";
 
@@ -538,13 +538,16 @@ export async function POST(req: Request) {
   const quoteValidUntil = vuResolved.status === "OK" ? vuResolved.ymd : (vuResolved.status === "EMPTY" ? "未声明" : "");
   const quoteValidUntilScope = vuResolved.status === "CONFLICT" ? "" : "本次整份报价";
   if (mode === "preview") {
-    const blocked = quoteEditBlock(await prisma.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId! }, select: { status: true } }));
+    const blocked = quoteEditBlock(await prisma.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId! }, orderBy: { versionNo: "desc" }, select: { status: true } }));
     if (blocked) return NextResponse.json(blocked, { status: 409 });
     const token = newBatchToken("QUOTE");
     try {
       await prisma.$transaction(async tx => {
         await lockQuoteActor(tx, rfqId, access);
-        assertQuoteEditable(await tx.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId! } }));
+        const target = await tx.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId! }, orderBy: { versionNo: "desc" } });
+        const quoteBinding = bindOrdinaryQuote(target, {
+          intent: fd.get("intent"), expectedQuoteId: fd.get("expectedQuoteId"), expectedVersion: fd.get("expectedVersion"),
+        });
         await recheckQuoteItems(tx, rfqId, rfq!.items);
         await tx.bulkImportBatch.create({
           data: {
@@ -554,6 +557,7 @@ export async function POST(req: Request) {
             payload: {
               rows: prepared, warnings: mapped.warnings, quoteValidUntil, vuResolved,
               fileSha256, rfqId, supplierId: actor.supplierId, actorId: actor.id,
+              quoteBinding, quoteBindingVersion: 1,
             } as never,
           },
         });
@@ -582,6 +586,7 @@ export async function POST(req: Request) {
     }
     const payload = batch.payload as {
       rows: typeof prepared; quoteValidUntil?: string; vuResolved?: VuResolved;
+      quoteBinding?: OrdinaryQuoteBinding; quoteBindingVersion?: number;
       fileSha256?: string; rfqId?: number; supplierId?: number | null; actorId?: number;
     };
     // FINAL-CLOSE 问题二：确认必须绑定"已预览的同一份文件 + 同一询价 + 同一供应商 + 同一操作人"。
@@ -593,7 +598,7 @@ export async function POST(req: Request) {
       Number.isInteger(payload.rfqId) && (payload.rfqId as number) > 0 &&
       Number.isInteger(payload.supplierId) && (payload.supplierId as number) > 0 &&
       Number.isInteger(payload.actorId) && (payload.actorId as number) > 0;
-    if (!binding) {
+    if (!binding || payload.quoteBindingVersion !== 1 || !payload.quoteBinding) {
       return NextResponse.json({ error: REVIEW_REPREVIEW }, { status: 409 });
     }
     if (payload.fileSha256 !== fileSha256) {
@@ -666,8 +671,10 @@ export async function POST(req: Request) {
             JSON.stringify(latest.payload) !== JSON.stringify(batch.payload)) {
           throw new BatchConcurrentConfirmError();
         }
-        const existing = await tx.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId! } });
-        assertQuoteEditable(existing);
+        const existing = await tx.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId! }, orderBy: { versionNo: "desc" } });
+        assertOrdinaryQuoteBinding(existing, payload.quoteBinding);
+        const requestTarget = { intent: fd.get("intent"), expectedQuoteId: fd.get("expectedQuoteId"), expectedVersion: fd.get("expectedVersion") };
+        if (Object.values(requestTarget).some(value => value !== null)) bindOrdinaryQuote(existing, requestTarget);
         // 批次唯一确认与报价写入放进同一事务：claim 失败或后续写入失败均整体回滚。
         const claim = await tx.bulkImportBatch.updateMany({
           where: { id: batch.id, status: "PREVIEWED", actorId: actor.id, scopeId: actor.supplierId, kind: "QUOTE" }, data: { status: "CONFIRMED", confirmedAt: new Date() },
