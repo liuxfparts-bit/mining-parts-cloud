@@ -39,7 +39,7 @@
     },
     "ci_workflow": {
       "path": ".github/workflows/ci.yml",
-      "sha256": "a3e89844fa8a9b3d1ee9b44ceaecfa17138eb70d19c0c57a40995ae0679b23b2"
+      "sha256": "70e8338dff6280ac2c9a4f5b473fbe8d765dddcf9974af82b2a91385887d177c"
     },
     "release_gate_script": {
       "path": "ci/db-bootstrap/release_gate_v1.py",

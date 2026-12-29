@@ -59,12 +59,17 @@ jobs:
 
       - name: Preflight formal approval, Git ancestry and manifest before PostgreSQL
         shell: pwsh
-        run: >-
-          python -BSuX utf8 ci/db-bootstrap/release_gate_v1.py
-          --profile "$env:GITHUB_WORKSPACE/ci/release-gate/release-gate-contract01-v1.json"
-          --approval-evidence "$env:KPY_CONTRACT01_ENVELOPE_PATH"
-          --mode git-ci
-          --static-only
+        run: |
+          # Only detach the documented default on GitHub-hosted Windows runners.
+          # Never clear other database variables. Unknown locations still fail closed.
+          if (Test-Path Env:PGDATA) {
+            if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:PGDATA -ne 'C:\PostgreSQL\17\data') {
+              throw 'HOLD: unexpected ambient PGDATA (not the documented hosted runner default)'
+            }
+            Remove-Item -LiteralPath Env:PGDATA -ErrorAction Stop
+            Write-Host 'Detached documented hosted runner PGDATA from this step process only.'
+          }
+          python -BSuX utf8 ci/db-bootstrap/release_gate_v1.py --profile "$env:GITHUB_WORKSPACE/ci/release-gate/release-gate-contract01-v1.json" --approval-evidence "$env:KPY_CONTRACT01_ENVELOPE_PATH" --mode git-ci --static-only
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -93,7 +98,27 @@ jobs:
           if ((Get-FileHash $zip).Hash -ne '43bb45f173a6f08cf1d29a97a6d8deb119e8e8093a24c00d2d1001a0ccaa8281') { throw 'Archive mismatch' }
 
       - name: Release gate isolation, rollback and replay refusal tests
-        run: python -BSuX utf8 ci/db-bootstrap/release_gate_v1.py "$env:RUNNER_TEMP/pg16.zip" --profile "$env:GITHUB_WORKSPACE/ci/release-gate/release-gate-contract01-v1.json" --approval-evidence "$env:KPY_CONTRACT01_ENVELOPE_PATH" --mode git-ci --negative
+        run: |
+          # Only detach the documented default on GitHub-hosted Windows runners.
+          # Never clear other database variables. Unknown locations still fail closed.
+          if (Test-Path Env:PGDATA) {
+            if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:PGDATA -ne 'C:\PostgreSQL\17\data') {
+              throw 'HOLD: unexpected ambient PGDATA (not the documented hosted runner default)'
+            }
+            Remove-Item -LiteralPath Env:PGDATA -ErrorAction Stop
+            Write-Host 'Detached documented hosted runner PGDATA from this step process only.'
+          }
+          python -BSuX utf8 ci/db-bootstrap/release_gate_v1.py "$env:RUNNER_TEMP/pg16.zip" --profile "$env:GITHUB_WORKSPACE/ci/release-gate/release-gate-contract01-v1.json" --approval-evidence "$env:KPY_CONTRACT01_ENVELOPE_PATH" --mode git-ci --negative
 
       - name: Release gate 15-migration deploy, RFQ regression, build and smoke
-        run: python -BSuX utf8 ci/db-bootstrap/release_gate_v1.py "$env:RUNNER_TEMP/pg16.zip" --profile "$env:GITHUB_WORKSPACE/ci/release-gate/release-gate-contract01-v1.json" --approval-evidence "$env:KPY_CONTRACT01_ENVELOPE_PATH" --mode git-ci --app-smoke
+        run: |
+          # Only detach the documented default on GitHub-hosted Windows runners.
+          # Never clear other database variables. Unknown locations still fail closed.
+          if (Test-Path Env:PGDATA) {
+            if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:PGDATA -ne 'C:\PostgreSQL\17\data') {
+              throw 'HOLD: unexpected ambient PGDATA (not the documented hosted runner default)'
+            }
+            Remove-Item -LiteralPath Env:PGDATA -ErrorAction Stop
+            Write-Host 'Detached documented hosted runner PGDATA from this step process only.'
+          }
+          python -BSuX utf8 ci/db-bootstrap/release_gate_v1.py "$env:RUNNER_TEMP/pg16.zip" --profile "$env:GITHUB_WORKSPACE/ci/release-gate/release-gate-contract01-v1.json" --approval-evidence "$env:KPY_CONTRACT01_ENVELOPE_PATH" --mode git-ci --app-smoke
