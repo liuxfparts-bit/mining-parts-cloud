@@ -1,3 +1,4 @@
+import { supplierResubmissionTargets } from "@/lib/quote-write";
 export const dynamic = "force-dynamic";
 
 import { auth } from "@/lib/auth";
@@ -28,13 +29,13 @@ export default async function SupplierRfqs({
   const pageSize = PAGE_SIZES.includes(parseInt(searchParams.pageSize || ""))
     ? parseInt(searchParams.pageSize || "20")
     : 20;
+  const targets = await supplierResubmissionTargets(user.supplierId);
   const candidates = await prisma.rFQ.findMany({
     where: {
-      status: "COLLECTING",
+      OR: [{ status: "COLLECTING", quotes: { none: { supplierId: user.supplierId } } }, { id: { in: [...targets.keys()] } }],
       visibility: { in: ["PUBLIC", "MATCHED_SUPPLIERS"] },
       // C-F02：发现入口只枚举正式经营记录（REAL）；TEST/UNKNOWN 不进经营流程。
       businessAuthenticity: "REAL",
-      quotes: { none: { supplierId: user.supplierId } },
     },
     include: {
       partNumber: { include: { brand: true } },
@@ -99,10 +100,10 @@ export default async function SupplierRfqs({
                 )}
               </div>
               <Link
-                href={`/supplier/rfqs/${r.id}`}
+                href={targets.has(r.id) ? `/rfq/${r.id}/quote?resubmit=${targets.get(r.id)}` : `/supplier/rfqs/${r.id}`}
                 className="bg-blue-600 text-white px-4 py-2 rounded text-sm whitespace-nowrap hover:bg-blue-700 text-center"
               >
-                去报价 →
+                {targets.has(r.id) ? "重新报价" : "去报价 →"}
               </Link>
             </div>
           ))}

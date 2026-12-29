@@ -3,11 +3,14 @@ export const dynamic = "force-dynamic";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { findSessionUser } from "@/lib/session-user";
 import { redirect, notFound } from "next/navigation";
 import { ArrowLeft, Building2, FileText, Paperclip } from "lucide-react";
 import { AcceptQuoteButton } from "@/components/QuoteLifecycleActions";
 import StatusBadge from "@/components/StatusBadge";
 import { statusLabel } from "@/lib/status-labels";
+import { formatRfqDeadline } from "@/lib/rfq-deadline";
+import { summarizeQuoteAmounts, formatQuoteAmountGroups } from "@/lib/quote-amounts";
 
 function parseAttachments(raw: string | null): string[] {
   if (!raw) return [];
@@ -34,10 +37,7 @@ export default async function QuoteDetail({ params }: { params: { id: string } }
 
   const s = await auth();
   if (!s) redirect("/login");
-  const user = await prisma.user.findUnique({
-    where: { email: String((s.user as any).email).toLowerCase() },
-    select: { id: true, buyerCompanyId: true },
-  });
+  const user = await findSessionUser(s, { id: true, buyerCompanyId: true });
   if (!user) redirect("/login");
 
   const quote = await prisma.quote.findUnique({
@@ -79,6 +79,18 @@ export default async function QuoteDetail({ params }: { params: { id: string } }
   if (quote.rfq.userID !== user.id && !sameCompany) notFound();
 
   const attachments = parseAttachments(quote.attachments);
+  const amountGroups = summarizeQuoteAmounts(quote.items);
+  const amountText = amountGroups.length > 0
+    ? formatQuoteAmountGroups(amountGroups)
+    : quote.totalAmount != null
+      ? `${quote.totalAmount.toLocaleString("zh-CN")} ${quote.currency}`
+      : "暂无已报价金额";
+  const amountLabel = quote.quotedCount < quote.rfq._count.items || amountGroups.length > 1
+    ? "已报价小计（不跨币种合并）"
+    : "报价合计";
+  const currencyText = amountGroups.length > 1
+    ? "混合币种（按行显示）"
+    : amountGroups[0]?.currency || quote.currency || "—";
 
   return (
     <div className="space-y-4">
@@ -119,7 +131,7 @@ export default async function QuoteDetail({ params }: { params: { id: string } }
             ["交货地点", quote.rfq.deliveryLocation || "-"],
             ["期望交货", quote.rfq.deliveryDate ? new Date(quote.rfq.deliveryDate).toLocaleDateString("zh-CN") : "-"],
             ["贸易条款", quote.rfq.incoterm || "-"],
-            ["截止时间", quote.rfq.expiresAt ? new Date(quote.rfq.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "（北京时间，历史时区未核实）" : "-"],
+            ["截止时间", formatRfqDeadline(quote.rfq)],
           ].map(([k, v]) => (
             <div key={k} className="flex justify-between gap-4 border-b border-slate-50 pb-2">
               <dt className="text-slate-500 shrink-0">{k}</dt>
@@ -173,14 +185,12 @@ export default async function QuoteDetail({ params }: { params: { id: string } }
             </div>
           </div>
           <div className="bg-slate-50 rounded-lg p-3">
-            <div className="text-xs text-slate-500">报价总额</div>
-            <div className="text-lg font-bold text-slate-800 mt-1">
-              {quote.totalAmount != null ? `${quote.totalAmount.toLocaleString("zh-CN")} ${quote.currency}` : "部分报价"}
-            </div>
+            <div className="text-xs text-slate-500">{amountLabel}</div>
+            <div className="text-sm font-bold text-slate-800 mt-1 break-words">{amountText}</div>
           </div>
           <div className="bg-slate-50 rounded-lg p-3">
             <div className="text-xs text-slate-500">币种</div>
-            <div className="text-lg font-bold text-slate-800 mt-1">{quote.currency || "CNY"}</div>
+            <div className="text-sm font-bold text-slate-800 mt-1">{currencyText}</div>
           </div>
           <div className="bg-slate-50 rounded-lg p-3">
             <div className="text-xs text-slate-500">报价时间</div>

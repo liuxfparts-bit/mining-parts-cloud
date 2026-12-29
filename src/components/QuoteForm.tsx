@@ -21,6 +21,7 @@ export type QuoteItemT = {
 
 export type ExistingQuoteT = {
   id: number;
+  versionNo: number;
   quotedCount: number;
   validUntil?: string | null;
   attachments: string | null;
@@ -63,6 +64,7 @@ export default function QuoteForm({
   supplierId,
   items,
   existing,
+  resubmitTarget,
   invitationToken,
   successRedirect,
 }: {
@@ -70,6 +72,7 @@ export default function QuoteForm({
   supplierId: number;
   items: QuoteItemT[];
   existing: ExistingQuoteT;
+  resubmitTarget?: { id: number; versionNo: number };
   invitationToken?: string;
   /** 提交成功后跳转地址；缺省跳回前台 RFQ 详情（保持原有行为） */
   successRedirect?: string;
@@ -106,6 +109,7 @@ export default function QuoteForm({
   const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const requestId = useRef("");
   const fileRef = useRef<HTMLInputElement>(null);
 
   function update(i: number, patch: Partial<RowState>) {
@@ -165,6 +169,11 @@ export default function QuoteForm({
     setBusy(true);
     try {
       const fd = new FormData();
+      const target = resubmitTarget ?? existing;
+      fd.append("intent", resubmitTarget ? "RESUBMIT" : existing ? "UPDATE" : "CREATE");
+      fd.append("expectedQuoteId", target ? String(target.id) : "");
+      fd.append("expectedVersion", target ? String(target.versionNo) : "");
+      if (resubmitTarget) fd.append("requestId", requestId.current ||= crypto.randomUUID());
       fd.append("rfqId", String(rfqId));
       fd.append("supplierId", String(supplierId));
       fd.append(

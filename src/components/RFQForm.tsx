@@ -4,7 +4,7 @@ import { useFormState, useFormStatus } from "react-dom";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { createRFQ } from "@/app/actions";
-import { Send, Loader2, X, Upload, Plus, Trash2, FileSpreadsheet, AlertTriangle, ChevronDown } from "lucide-react";
+import { Send, Loader2, X, Upload, Plus, Trash2, FileSpreadsheet, AlertTriangle, ChevronDown, Download } from "lucide-react";
 import { useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import {
@@ -20,6 +20,22 @@ import {
 } from "@/lib/excel";
 
 const initialState = { error: "" };
+
+const BUYER_TEMPLATE_FILE_NAME = "矿配云采购询价模板.xlsx";
+const BUYER_TEMPLATE_URL = `/templates/${encodeURIComponent(BUYER_TEMPLATE_FILE_NAME)}`;
+
+function isPristineEmptyItem(item: RFQItemForm): boolean {
+  return (
+    item.brandName === "" &&
+    item.equipmentModel === "" &&
+    item.productName === "" &&
+    item.partNumber === "" &&
+    item.quantity === "1" &&
+    item.unit === "pcs" &&
+    item.description === "" &&
+    item.images.length === 0
+  );
+}
 
 function SubmitButton({ label }: { label: string }) {
   const { pending } = useFormStatus();
@@ -230,32 +246,39 @@ export default function RFQForm({
 
   function confirmImport() {
     if (!excel) return;
+    if (excel.mapping.productName === undefined || excel.mapping.quantity === undefined) {
+      setExcelErr("请先完成「配件名称」和「数量」两列的字段映射，再确认导入。");
+      return;
+    }
+    if (excel.parsed.some((r) => r.errors.length > 0)) {
+      setExcelErr("存在空必填项或无效数量，请按预览中的行号修正 Excel 后重新上传；错误行不会以默认数量导入。");
+      return;
+    }
     const validRows = excel.parsed.filter(
-      (r) =>
-        r.partNumber !== "" ||
-        r.productName !== "" ||
-        r.brandName !== "" ||
-        r.equipmentModel !== ""
+      (r) => r.productName.trim() !== "" && r.quantity !== null && r.quantity > 0
     );
     const newItems: RFQItemForm[] = validRows.map((r) => ({
       brandName: r.brandName,
       equipmentModel: r.equipmentModel,
       productName: r.productName,
       partNumber: r.partNumber,
-      quantity: r.quantity && r.quantity > 0 ? String(r.quantity) : "1",
+      quantity: String(r.quantity),
       unit: r.unit || "pcs",
       description: r.description,
       images: [],
     }));
-    const merged = [...items, ...newItems].slice(0, 1000);
+    if (newItems.length === 0) {
+      setExcelErr("没有可导入的有效明细，请检查 Excel 内容后重新上传。");
+      return;
+    }
+    // 首次进入页面时存在一条空白占位明细；导入标准模板时直接替换，避免多出空 Item。
+    const baseItems = items.length === 1 && isPristineEmptyItem(items[0]) ? [] : items;
+    const merged = [...baseItems, ...newItems].slice(0, 1000);
+    const truncated = baseItems.length + newItems.length > 1000;
     setItems(merged);
     setExcel(null);
     if (excelInputRef.current) excelInputRef.current.value = "";
-    if (newItems.length + items.length > 1000) {
-      setExcelErr("最多 1000 条明细，已截断超出部分");
-    } else {
-      setExcelErr("");
-    }
+    setExcelErr(truncated ? "最多 1000 条明细，已截断超出部分" : "");
   }
 
   function update(i: number, patch: Partial<RFQItemForm>) {
@@ -316,7 +339,13 @@ export default function RFQForm({
       <div>
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-sm font-bold text-muted uppercase tracking-wide">采购需求（可添加多条明细）</h3>
-          <div>
+          <div className="flex items-center gap-2">
+            <a
+              href={BUYER_TEMPLATE_URL}
+              download={BUYER_TEMPLATE_FILE_NAME}
+              className="text-xs flex items-center gap-1 text-slate-700 border border-slate-300 bg-white rounded px-2.5 py-1.5 hover:bg-slate-50">
+              <Download className="w-3.5 h-3.5" /> 下载询价模板
+            </a>
             <input
               ref={excelInputRef}
               type="file"
@@ -483,7 +512,7 @@ export default function RFQForm({
               const errs = excel.parsed.flatMap((r) => r.errors.map((e) => `${r.rowNum} 行：${e}`));
               return errs.length > 0 ? (
                 <div className="mb-3 bg-amber-50 border border-amber-200 rounded p-3 text-xs text-amber-700 space-y-0.5 max-h-24 overflow-auto">
-                  <p className="font-bold flex items-center gap-1"><AlertTriangle className="w-3 h-3" /> 以下行需要关注（可导入后手动修正）：</p>
+                  <p className="font-bold flex items-center gap-1"><AlertTriangle className="w-3 h-3" /> 以下行需修正后才能导入（请按行号修改 Excel 并重新上传）：</p>
                   {errs.slice(0, 20).map((e, i) => <p key={i}>{e}</p>)}
                   {errs.length > 20 && <p>…共 {errs.length} 条</p>}
                 </div>
@@ -531,10 +560,19 @@ export default function RFQForm({
                 .filter((f) => excel.mappingInfo[f]?.confidence === "NONE")
                 .map((f) => excel.mappingInfo[f].label);
               const errCount = excel.parsed.filter((r) => r.errors.length).length;
+              const requiredMappingMissing =
+                excel.mapping.productName === undefined || excel.mapping.quantity === undefined;
               return (
                 <div className="mb-3 bg-white border border-slate-200 rounded p-3">
                   <p className="text-xs font-bold mb-1.5">导入前确认</p>
                   <p className="text-xs text-gray-700">共 <span className="font-bold">{excel.parsed.length}</span> 条采购明细（错误 {errCount} 条）</p>
+                  {(errCount > 0 || requiredMappingMissing) && (
+                    <p className="text-xs font-medium text-red-600 mt-1">
+                      {requiredMappingMissing
+                        ? "必须完成「配件名称」和「数量」字段映射后才能导入。"
+                        : "存在空配件名称、空数量或无效数量；请修正后重新上传，当前不能确认导入。"}
+                    </p>
+                  )}
                   <p className="text-xs text-gray-600 mt-1">
                     已自动识别：
                     {mappedFields.length > 0 ? (
@@ -561,7 +599,15 @@ export default function RFQForm({
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" size="sm"
                 onClick={() => { setExcel(null); setExcelErr(""); }}>返回调整</Button>
-              <Button type="button" size="sm" className="bg-accent text-ink"
+              <Button
+                type="button"
+                size="sm"
+                className="bg-accent text-ink disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={
+                  excel.parsed.some((r) => r.errors.length > 0) ||
+                  excel.mapping.productName === undefined ||
+                  excel.mapping.quantity === undefined
+                }
                 onClick={confirmImport}>
                 确认导入 {excel.parsed.length} 条到明细
               </Button>
@@ -659,6 +705,32 @@ export default function RFQForm({
 
       {/* 隐藏提交 items */}
       <input type="hidden" name="items" value={JSON.stringify(items)} />
+
+      {/* 报价截止时间 */}
+      <div>
+        <h3 className="text-sm font-bold text-muted mb-3 uppercase tracking-wide">报价截止</h3>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-xs font-bold mb-1">报价截止日期时间（可选）</label>
+            <Input name="deadlineLocal" type="datetime-local" />
+          </div>
+          <div>
+            <label className="block text-xs font-bold mb-1">截止时间时区</label>
+            <select
+              name="deadlineTimeZone"
+              defaultValue="Asia/Shanghai"
+              className="flex h-10 w-full rounded-md border border-[#dce2e6] bg-white px-3 py-2 text-sm"
+            >
+              <option value="Asia/Shanghai">北京时间 Asia/Shanghai (UTC+8)</option>
+              <option value="Europe/Moscow">莫斯科时间 Europe/Moscow (UTC+3)</option>
+              <option value="UTC">协调世界时 UTC</option>
+            </select>
+          </div>
+          <p className="text-xs text-slate-500 md:pt-6">
+            留空表示不设置截止时间；设置后以服务端校验和数据库时钟为准，截止时刻及之后不能提交或重报报价。
+          </p>
+        </div>
+      </div>
 
       {/* 物流条款 */}
       <div>

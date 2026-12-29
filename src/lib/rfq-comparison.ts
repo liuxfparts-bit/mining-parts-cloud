@@ -173,12 +173,16 @@ function currencyRank(currency: string): number {
  */
 export function buildItemQuoteSummary(
   item: ComparisonItem,
-  quotes: ComparisonQuote[]
+  quotes: ComparisonQuote[],
+  options: { acceptedOnly?: boolean } = {}
 ): ItemQuoteSummary {
   const rows: Omit<ItemQuoteRow, "rank">[] = [];
 
   for (const q of latestQuoteVersions(quotes)) {
-    if (!isActiveQuote(q)) continue;
+    const visible = options.acceptedOnly
+      ? q.businessAuthenticity === "REAL" && q.status === "ACCEPTED"
+      : isActiveQuote(q);
+    if (!visible) continue;
     const qi = q.items.find((x) => x.rfqItemId === item.id);
     if (!qi || qi.unitPrice == null) continue;
 
@@ -247,8 +251,12 @@ export function buildItemQuoteSummary(
 }
 
 /** 当前 RFQ 没有任何 Item 级有效报价的明细数量 */
-export function pendingItemCount(items: ComparisonItem[], quotes: ComparisonQuote[]): number {
-  return items.filter((item) => buildItemQuoteSummary(item, quotes).totalRows === 0).length;
+export function pendingItemCount(
+  items: ComparisonItem[],
+  quotes: ComparisonQuote[],
+  options: { acceptedOnly?: boolean } = {}
+): number {
+  return items.filter((item) => buildItemQuoteSummary(item, quotes, options).totalRows === 0).length;
 }
 
 /** 仅含整单旧价格、没有 QuoteItem 的有效旧报价数量（无法拆到明细） */

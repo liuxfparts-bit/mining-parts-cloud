@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { findSessionUser } from "@/lib/session-user";
 import { redirect, notFound } from "next/navigation";
 import { closeMyRfq, deleteMyRfq } from "../actions";
 import { RfqDangerActions } from "./RfqDangerActions";
@@ -17,6 +18,7 @@ import {
   type ComparisonQuote,
 } from "@/lib/rfq-comparison";
 import StatusBadge from "@/components/StatusBadge";
+import { formatRfqDeadline } from "@/lib/rfq-deadline";
 
 function supplierRfqLink(
   rfq: {
@@ -71,9 +73,8 @@ export default async function BuyerRfqDetail({
 
   const s = await auth();
   if (!s) redirect("/login");
-  const user = await prisma.user.findUnique({
-    where: { email: String((s.user as any).email).toLowerCase() },
-    select: { id: true, role: true, status: true, buyerCompanyId: true },
+  const user = await findSessionUser(s, {
+    id: true, role: true, status: true, buyerCompanyId: true,
   });
   if (!user || user.status !== "ACTIVE") redirect("/login");
 
@@ -97,6 +98,10 @@ export default async function BuyerRfqDetail({
       deliveryDate: true,
       incoterm: true,
       expiresAt: true,
+      deadlineSource: true,
+      deadlineTimeZone: true,
+      deadlineLocalValue: true,
+      deadlineRecordedAt: true,
     },
   });
   if (!rfqBase) notFound();
@@ -126,8 +131,18 @@ export default async function BuyerRfqDetail({
 
   const totalItems = items.length;
   const operatingQuotes = rfqBase.businessAuthenticity === "REAL" ? quotes.filter(q => q.businessAuthenticity === "REAL") : [];
-  const comparisonQuotes = rfqBase.businessAuthenticity === "REAL" && ["COLLECTING", "QUOTED"].includes(rfqBase.status) ? latestQuoteVersions(quotes).filter(q => q.businessAuthenticity === "REAL" && q.status === "PENDING") : [];
-  const pendingItems = pendingItemCount(items, comparisonQuotes);
+  const quoteOpen = ["COLLECTING", "QUOTED"].includes(rfqBase.status);
+  const terminalMode = ["SELECTED", "CLOSED", "EXPIRED"].includes(rfqBase.status);
+  const comparisonQuotes = rfqBase.businessAuthenticity === "REAL" && quoteOpen ? latestQuoteVersions(quotes).filter(q => q.businessAuthenticity === "REAL" && q.status === "PENDING") : [];
+  const selectedQuotes = terminalMode
+    ? latestQuoteVersions(quotes).filter(q => q.businessAuthenticity === "REAL" && q.status === "ACCEPTED")
+    : [];
+  const boardQuotes = terminalMode ? selectedQuotes : comparisonQuotes;
+  const pendingItems = pendingItemCount(
+    items,
+    boardQuotes,
+    terminalMode ? { acceptedOnly: true } : undefined
+  );
   const participation = summarizeQuoteParticipation(rfqBase, quotes);
   const shareLink = supplierRfqLink(rfqBase);
 
@@ -153,9 +168,7 @@ export default async function BuyerRfqDetail({
               导出报价 (Excel)
             </a>
           )}
-          {(rfqBase.status === "COLLECTING" ||
-            rfqBase.status === "QUOTED" ||
-            rfqBase.status === "SELECTED") && (
+          {quoteOpen && (
             <Link
               href={`/dashboard/rfqs/${rfqBase.id}/invite`}
               className="inline-block rounded border border-blue-600 px-4 py-2 text-sm text-blue-600 hover:bg-blue-50"
@@ -209,7 +222,7 @@ export default async function BuyerRfqDetail({
             <p className="text-xs text-gray-500">曾报价 {participation.historical} 家 · 已选定 {participation.selected} 家</p>
           </div>
           <div>
-            <span className="block text-xs text-gray-400">待报价明细</span>
+            <span className="block text-xs text-gray-400">{terminalMode ? "未覆盖明细" : "待报价明细"}</span>
             <span className={pendingItems > 0 ? "font-semibold text-amber-700" : "font-semibold text-green-700"}>
               {pendingItems} 项
             </span>
@@ -242,12 +255,10 @@ export default async function BuyerRfqDetail({
               <span className="text-gray-700">{rfqBase.incoterm}</span>
             </div>
           )}
-          {rfqBase.expiresAt && (
-            <div>
-              <span className="block text-xs text-gray-400">截止时间</span>
-              <span className="text-gray-700">{new Date(rfqBase.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "（北京时间，历史时区未核实）"}</span>
-            </div>
-          )}
+          <div>
+            <span className="block text-xs text-gray-400">报价截止</span>
+            <span className="text-gray-700">{formatRfqDeadline(rfqBase)}</span>
+          </div>
         </div>
         <p className="mt-3 text-[11px] leading-5 text-gray-400">
           当前参与比价按 REAL、待处理且有报价的供应商去重，不表示有效期已核验；曾报价含历史终态，已选定单独计数。
@@ -264,10 +275,11 @@ export default async function BuyerRfqDetail({
 
       <RfqItemsBoard
         items={items}
-        quotes={comparisonQuotes}
+        quotes={boardQuotes}
         rfqStatus={rfqBase.status}
         shareUrl={shareLink?.url || null}
         shareNote={shareLink?.note || null}
+        terminalMode={terminalMode}
       />
 
       {operatingQuotes.length > 0 && <div className="mb-4 rounded-lg border bg-white p-4">
@@ -277,14 +289,16 @@ export default async function BuyerRfqDetail({
           <StatusBadge domain="quoteStatus" value={q.status} showRawValue />
         </div>)}
       </div>}
-      {/* 询价邀请（归属校验已在页面层完成） */}
-      <div id="rfq-invitations" className="scroll-mt-4">
-        <InvitationSection
-          rfqId={rfqBase.id}
-          page={parseInt(searchParams.invPage || "1") || 1}
-          pageSize={parseInt(searchParams.invPageSize || "10") || 10}
-        />
-      </div>
+      {/* 询价邀请仅在仍可报价阶段展示；SELECTED/CLOSED/EXPIRED 不再显示继续邀请入口。 */}
+      {quoteOpen && (
+        <div id="rfq-invitations" className="scroll-mt-4">
+          <InvitationSection
+            rfqId={rfqBase.id}
+            page={parseInt(searchParams.invPage || "1") || 1}
+            pageSize={parseInt(searchParams.invPageSize || "10") || 10}
+          />
+        </div>
+      )}
     </div>
   );
 }

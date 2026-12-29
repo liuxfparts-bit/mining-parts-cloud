@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import * as XLSX from "xlsx";
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { findSessionUser } from "@/lib/session-user";
 
 export const BULK_MAX_ROWS = 1000;
 
@@ -16,10 +16,8 @@ export type BulkActor = {
 export async function bulkActor(): Promise<BulkActor | null> {
   const s = await auth();
   if (!s?.user) return null;
-  const email = String((s.user as any).email || "").toLowerCase();
-  const user = await prisma.user.findUnique({
-    where: { email },
-    select: { id: true, role: true, status: true, supplierId: true, buyerCompanyId: true },
+  const user = await findSessionUser(s, {
+    id: true, role: true, status: true, supplierId: true, buyerCompanyId: true,
   });
   if (!user || user.status !== "ACTIVE") return null;
   return {

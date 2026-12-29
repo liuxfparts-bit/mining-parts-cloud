@@ -1,3 +1,4 @@
+import { supplierResubmissionTargets } from "@/lib/quote-write";
 import { latestQuoteVersions } from "@/lib/quote-lifecycle";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
@@ -105,6 +106,8 @@ export default async function RFQDetailPage({ params }: { params: { id: string }
     ? latestQuoteVersions(quotes).filter(q => q.businessAuthenticity === "REAL" && q.status === "PENDING") : [];
   const mySupplierId: number | null = isSupplier ? (activeMe!.supplierId as number) : null;
 
+  const resubmitId = mySupplierId ? (await supplierResubmissionTargets(mySupplierId, [id])).get(id) : undefined;
+
   // ===== 分项比价：同一 RFQItem + 同一币种才排名（升序），供应商视角不可见 =====
   type RankCell = { price: number; currency: string; rank: number | null };
   const itemRanks: Record<number, Record<number, RankCell>> = {};
@@ -210,9 +213,9 @@ export default async function RFQDetailPage({ params }: { params: { id: string }
           {/* R04 / WP3：报价入口仅对实际供应商身份显示；采购商/管理员/匿名不出现供应商专用操作。服务端权限仍独立校验。 */}
           {isSupplier && (
             <div className="mt-5 pt-5 border-t border-line">
-              <Link href={`/rfq/${rfq.id}/quote`}>
+              <Link href={resubmitId ? `/rfq/${rfq.id}/quote?resubmit=${resubmitId}` : `/rfq/${rfq.id}/quote`}>
                 <Button className="bg-accent text-ink hover:bg-[#d49215] w-full sm:w-auto">
-                  我要报价
+                  {resubmitId ? "重新报价" : "我要报价"}
                 </Button>
               </Link>
             </div>

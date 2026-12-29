@@ -1,0 +1,12 @@
+# incremental FIX01 actual 545 -> FIX02 logical 553
+M	.github/workflows/ci.yml
+A	ci/db-bootstrap/fix02-rfq-runtime-hook.cjs
+M	ci/db-bootstrap/release_gate_v1.py
+A	ci/release-gate/inputs/fix02-approval.json
+A	ci/release-gate/inputs/fix02-change-whitelist.csv
+A	ci/release-gate/inputs/fix02-cumulative-529-to-final.name-status.tsv
+A	ci/release-gate/inputs/fix02-incremental-538-to-fix01.name-status.tsv
+A	ci/release-gate/inputs/fix02-incremental-fix01-to-fix02.name-status.tsv
+A	ci/release-gate/inputs/release-gate-v2.sha256
+A	ci/release-gate/release-gate-v2.json
+A	scripts/ci/p2-1d-compat.ts

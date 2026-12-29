@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { findSessionUser } from "@/lib/session-user";
 import { redirect } from "next/navigation";
 import { getCompanyUserIds } from "@/lib/buyer-company";
 import Pagination from "@/components/Pagination";
@@ -18,10 +19,7 @@ export default async function BuyerQuotes({
 }) {
   const s = await auth();
   if (!s) redirect("/login");
-  const user = await prisma.user.findUnique({
-    where: { email: String((s.user as any).email).toLowerCase() },
-    select: { id: true, buyerCompanyId: true },
-  });
+  const user = await findSessionUser(s, { id: true, buyerCompanyId: true });
   if (!user) redirect("/login");
 
   // 企业共享：本人 + 同企业主/子账号发布的 RFQ 收到的报价

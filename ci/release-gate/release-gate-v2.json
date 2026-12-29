@@ -1,0 +1,59 @@
+{
+  "profile": "KPY-RELEASE-GATE-FIX-02-v2",
+  "gate_version": "KPY-RELEASE-GATE-FIX-02-v2",
+  "common_baseline_commit": "391fb64811cff6b96fc6fc1e37718f43ae884c99",
+  "approved_commit": null,
+  "approved_source_commit": null,
+  "baseline_manifest": "ci/release-gate/inputs/c4-fix02-538.sha256",
+  "scope_baseline_manifest": "ci/release-gate/inputs/release-gate-v1.sha256",
+  "release_manifest": "ci/release-gate/inputs/release-gate-v2.sha256",
+  "change_whitelist": "ci/release-gate/inputs/fix02-change-whitelist.csv",
+  "migration_manifest": "ci/release-gate/inputs/c4-fix02-migrations.sha256",
+  "guarded_supplement_source": "prisma/stage-b-init/00-inherited-baseline-stage-b.sql.txt",
+  "guarded_supplement_source_sha256": "2a94b0f18da9919fa2262202be46b7ce4da72228230ad77c91c1cd96d8390216",
+  "guarded_supplement": "ci/db-bootstrap/supplement.sql",
+  "guarded_supplement_sha256": "5af42cb19814e2e9d994dad430a8d618b02cc0280f75139542d6040a14416b06",
+  "cumulative_name_status": "ci/release-gate/inputs/fix02-cumulative-529-to-final.name-status.tsv",
+  "incremental_manifests": [
+    {
+      "label": "INCREMENTAL_538_TO_FIX01",
+      "old_manifest": "ci/release-gate/inputs/c4-fix02-538.sha256",
+      "new_manifest": "ci/release-gate/inputs/release-gate-v1.sha256",
+      "external_added_paths": [
+        "ci/release-gate/inputs/release-gate-v1.sha256"
+      ],
+      "name_status": "ci/release-gate/inputs/fix02-incremental-538-to-fix01.name-status.tsv"
+    },
+    {
+      "label": "INCREMENTAL_FIX01_TO_FIX02",
+      "old_manifest": "ci/release-gate/inputs/release-gate-v1.sha256",
+      "new_manifest": "@current",
+      "old_external_paths": [
+        "ci/release-gate/inputs/release-gate-v1.sha256"
+      ],
+      "external_added_paths": [
+        "ci/release-gate/inputs/release-gate-v2.sha256"
+      ],
+      "name_status": "ci/release-gate/inputs/fix02-incremental-fix01-to-fix02.name-status.tsv"
+    }
+  ],
+  "allowed_generated_dirs": [
+    ".git",
+    ".next",
+    "node_modules",
+    "__pycache__"
+  ],
+  "allowed_reparse_dirs": [
+    "node_modules"
+  ],
+  "external_controlled_paths": [
+    "ci/release-gate/inputs/release-gate-v2.sha256"
+  ],
+  "migration_sequence": [
+    "0001-0010 prisma deploy prefix",
+    "guarded supplement.sql in one transaction",
+    "0011-0013 prisma deploy prefix",
+    "0014-0015 formal prisma migrate deploy prefix"
+  ],
+  "formal_git_ci_note": "No approved Git commit exists in this isolated implementation round. Git CI must HOLD until independent approval evidence and real Git objects are supplied."
+}

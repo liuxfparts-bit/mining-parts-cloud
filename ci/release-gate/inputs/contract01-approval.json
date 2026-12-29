@@ -1,0 +1,123 @@
+{
+  "evidence_type": "KPY_CANDIDATE_APPROVAL_V1",
+  "approval_id": "KPY-RELEASE-CI-CONTRACT-01-OWNER-TASK-20261228",
+  "release_gate_profile": "KPY-RELEASE-CI-CONTRACT-01-v1",
+  "common_baseline_commit": "391fb64811cff6b96fc6fc1e37718f43ae884c99",
+  "approved_source_commit": null,
+  "approved_git_write": false,
+  "scope": "versioned CI test contracts, fixtures, unified runner, CI entry and required manifests only; no src/, schema, migration or historical data modification",
+  "inherited_evidence": {
+    "fix02_manifest_sha256": "34a01e7f92822706e6e4e786fe15bb2bb9d0defe9d755e04e61bc8265da7e978",
+    "fix02_external_manifest_self_sha256": "34a01e7f92822706e6e4e786fe15bb2bb9d0defe9d755e04e61bc8265da7e978",
+    "c4_538_manifest_sha256": "60c9feee58ffc03055f6e1898f83082fc306ee130347495ee2f4043f23fbbca5"
+  },
+  "profile_sha256": "94ec3cd4746b447e581fafb74c51910d27ccbbae904bc88c82a489f5e7639db4",
+  "inputs": {
+    "parent_manifest": {
+      "path": "ci/release-gate/inputs/release-gate-v2.sha256",
+      "sha256": "34a01e7f92822706e6e4e786fe15bb2bb9d0defe9d755e04e61bc8265da7e978"
+    },
+    "c4_538_manifest": {
+      "path": "ci/release-gate/inputs/c4-fix02-538.sha256",
+      "sha256": "60c9feee58ffc03055f6e1898f83082fc306ee130347495ee2f4043f23fbbca5"
+    },
+    "migration_manifest": {
+      "path": "ci/release-gate/inputs/c4-fix02-migrations.sha256",
+      "sha256": "c637c4a4a8a0cfa482aebe5d503d7ef99113566423195167c50dca7992d10e67"
+    },
+    "guarded_supplement": {
+      "path": "ci/db-bootstrap/supplement.sql",
+      "sha256": "5af42cb19814e2e9d994dad430a8d618b02cc0280f75139542d6040a14416b06"
+    },
+    "assertion_map": {
+      "path": "ci/release-gate/inputs/contract01-assertion-map.md",
+      "sha256": "c02f60e2d8728019f9aa70c91f25dc201edb38407c6613ee4557f3f09f989aa6"
+    },
+    "cumulative_name_status": {
+      "path": "ci/release-gate/inputs/contract01-cumulative-529-to-final.name-status.tsv",
+      "sha256": "825b5f357366e207810242a806c9d408efdf34bd9a5ffa4d29c7a500f9ec271d"
+    },
+    "ci_workflow": {
+      "path": ".github/workflows/ci.yml",
+      "sha256": "a3e89844fa8a9b3d1ee9b44ceaecfa17138eb70d19c0c57a40995ae0679b23b2"
+    },
+    "release_gate_script": {
+      "path": "ci/db-bootstrap/release_gate_v1.py",
+      "sha256": "33f9976089e4e9d9a3d9f5f93c01eb57c2a4a5a8b6ca67b288cc3df8c64e15dd"
+    }
+  },
+  "freeze_id": "KPY-RELEASE-FREEZE-01-20261229",
+  "source": "Local B-01/B-06 minimal closure preparation only. The workflow moves job-level GitHub environment to jobs.build and restricts the trigger to push of feature/kpy-release-freeze-01-20261229. No Git commit, branch, push, merge, deployment, production write, migration rerun, dependency or business-source change was performed. The tracked approval cannot contain its own future commit SHA; formal Git CI still requires a V2 detached envelope and complete remote/history verification.",
+  "generated_at": "2026-12-29T12:39:23.607Z",
+  "local_freeze_binding_only": true,
+  "formal_git_ci_status": "HOLD_PENDING_WORKBUDDY_REINDEPENDENT_REVIEW_AFTER_B01_B06_OWNER_APPROVED_REAL_COMMIT_BOUND_V2_ENVELOPE_AUTHORIZED_BRANCH_SCOPED_CI_SECRET_AND_COMPLETE_GIT_OBJECTS",
+  "counts": {
+    "baseline529": 529,
+    "parentContract01Files": 562,
+    "freeze01Files": 563,
+    "parentContract01Cumulative": {
+      "A": 33,
+      "M": 42,
+      "D": 0
+    },
+    "freeze01Cumulative": {
+      "A": 34,
+      "M": 42,
+      "D": 0
+    },
+    "parentToFreezeIncremental": {
+      "A": 1,
+      "M": 5,
+      "D": 0
+    },
+    "b01_b06_to_wiring_fix_incremental": {
+      "M": 5,
+      "A": 0,
+      "D": 0,
+      "note": "workflow, profile, approval, whitelist and generated internal manifest; gate script and cumulative TSV are unchanged."
+    }
+  },
+  "wiring_fix_id": "KPY-RELEASE-FREEZE-01-WIRING-FIX-01-20261229",
+  "formal_git_approval": {
+    "evidence_type": "KPY_FORMAL_GIT_APPROVAL_ENVELOPE_V2",
+    "envelope_role": "AUTHORIZED_FORMAL_GIT_CI_APPROVAL",
+    "required_ci_input": "KPY_CONTRACT01_APPROVAL_ENVELOPE",
+    "runner_path_environment_variable": "KPY_CONTRACT01_ENVELOPE_PATH",
+    "secret_delivery": "GITHUB_ACTIONS_SECRET_MATERIALIZED_OUTSIDE_CHECKOUT",
+    "github_environment": "kpy-release-approval",
+    "allowed_repository": "liuxfparts-bit/mining-parts-cloud",
+    "allowed_source_branch_pattern": "^feature/kpy-release-freeze-01-20261229$",
+    "allowed_pr_base_branch": null,
+    "approved_commit_authority": "external_commit_bound_formal_envelope_only",
+    "in_repo_approved_commit_must_remain_null": true,
+    "head_is_not_auto_approval": true,
+    "envelope_must_be_outside_checkout": true,
+    "allowed_events": [
+      "push"
+    ],
+    "allowed_push_branches": [
+      "feature/kpy-release-freeze-01-20261229"
+    ],
+    "pull_request_triggers_enabled": false,
+    "github_environment_deployment_branches": [
+      "feature/kpy-release-freeze-01-20261229"
+    ]
+  },
+  "b01_b06_fix_id": "KPY-RELEASE-FREEZE-01-B01B06-FIX-20261229",
+  "b01_b06_owner_decisions": {
+    "b03_debug_images": {
+      "status": "APPROVED_RETAIN_ORIGINAL_GIT_BLOBS",
+      "evidence": "B03-B04-BYTE-BLOB-EVIDENCE.csv",
+      "boundary": "Do not delete, modify, rename or add files for these approved blobs."
+    },
+    "b04_part_number_csv": {
+      "status": "APPROVED_RETAIN_ORIGINAL_GIT_BLOBS",
+      "evidence": "B03-B04-BYTE-BLOB-EVIDENCE.csv",
+      "boundary": "Do not delete, modify, rename or add files for these approved blobs."
+    },
+    "b05_intermediate_blob_scan": {
+      "status": "OWNER_LOCAL_SCAN_PREPARED_NOT_EXECUTED_BY_DOUBAO",
+      "operator_package": "B05-INTERMEDIATE-BLOB-SCAN-OPERATOR.md"
+    }
+  }
+}

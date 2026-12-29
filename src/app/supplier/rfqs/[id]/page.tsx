@@ -1,7 +1,9 @@
+import { mayOfferResubmission } from "@/lib/quote-write";
 export const dynamic = "force-dynamic";
 
 import { Suspense } from "react";
 import { auth } from "@/lib/auth";
+import { findSessionUser } from "@/lib/session-user";
 import { canSupplierOperateRfq } from "@/lib/rfq-operating";
 import { quoteEditBlock } from "@/lib/quote-lifecycle";
 import { evaluateSupplierQuoteQualification } from "@/lib/quote-qualification";
@@ -14,6 +16,7 @@ import { FileText } from "lucide-react";
 import StatusBadge from "@/components/StatusBadge";
 import { statusLabel } from "@/lib/status-labels";
 import { safeUploadList, supplierVisibleBuyerContact } from "@/lib/rfq-dto";
+import { formatRfqDeadline } from "@/lib/rfq-deadline";
 
 /** 解析 RFQ/RFQItem 的 images JSON（容错：无效返回空数组） */
 function parseImageList(v: string | null): string[] {
@@ -31,7 +34,7 @@ export default async function SupplierQuotePage({
   searchParams,
 }: {
   params: { id: string };
-  searchParams: { inv?: string };
+  searchParams: { resubmit?: string; inv?: string };
 }) {
   const id = parseInt(params.id);
   if (isNaN(id)) notFound();
@@ -39,9 +42,8 @@ export default async function SupplierQuotePage({
   const session = await auth();
   if (!session?.user) redirect("/login");
   if ((session.user as any).role !== "SUPPLIER") notFound();
-  const user = await prisma.user.findUnique({
-    where: { email: String((session.user as any).email).toLowerCase() },
-    select: { id: true, supplierId: true, role: true, status: true },
+  const user = await findSessionUser(session, {
+    id: true, supplierId: true, role: true, status: true,
   });
   if (!user?.supplierId || user.role !== "SUPPLIER" || user.status !== "ACTIVE") redirect("/supplier");
   const supplierId = user.supplierId;
@@ -55,6 +57,10 @@ export default async function SupplierQuotePage({
       status: true,
       createdAt: true,
       expiresAt: true,
+      deadlineSource: true,
+      deadlineTimeZone: true,
+      deadlineLocalValue: true,
+      deadlineRecordedAt: true,
       deliveryDate: true,
       deliveryLocation: true,
       incoterm: true,
@@ -90,6 +96,7 @@ export default async function SupplierQuotePage({
         select: {
           id: true,
           status: true,
+          versionNo: true, businessAuthenticity: true,
           quotedCount: true,
           validUntil: true,
           attachments: true,
@@ -117,7 +124,11 @@ export default async function SupplierQuotePage({
   const existing = (rfq.quotes[0] || null) as ExistingQuoteT;
   const items = rfq.items as QuoteItemT[];
   const qualification = await evaluateSupplierQuoteQualification({ supplierId, rfq });
-  const blocked = quoteEditBlock(rfq.quotes[0]);
+  const target = rfq.quotes[0] ?? null;
+  const offer = qualification.ok && await mayOfferResubmission(rfq, target, supplierId);
+  const resubmit = offer && searchParams.resubmit === String(target!.id);
+  const blocked = searchParams.resubmit && !resubmit
+    ? { error: "重新报价目标或资格已变化，请刷新" } : resubmit ? null : quoteEditBlock(target);
   const editable = qualification.ok && !blocked;
 
   // 邀请 token 校验（属于本 RFQ 且绑定本供应商或待绑定）
@@ -157,7 +168,7 @@ export default async function SupplierQuotePage({
             {rfq.rfqNo || `#${rfq.id}`} · {rfq.title}
           </p>
           <a href={`/api/bulk/quotes?rfqId=${rfq.id}`} className="text-sm text-blue-600 underline">{editable ? "下载报价 Excel 模板" : "下载报价 Excel 模板（仅供参考）"}</a>
-          {editable && <Link href={`/supplier/quotes/bulk?rfqId=${rfq.id}`} className="ml-3 text-sm text-blue-600 underline">报价 Excel 批量导入（含有效期）</Link>}
+          {editable && <Link href={`/supplier/quotes/bulk?rfqId=${rfq.id}${resubmit ? "&resubmit=" + target!.id : ""}`} className="ml-3 text-sm text-blue-600 underline">报价 Excel 批量导入（含有效期）</Link>}
         </div>
       </div>
 
@@ -177,7 +188,7 @@ export default async function SupplierQuotePage({
           <div>
             <span className="text-xs text-slate-400 block">报价截止</span>
             <span className="text-slate-700">
-              {rfq.expiresAt ? new Date(rfq.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "（北京时间，历史时区未核实）" : "长期有效"}
+              {formatRfqDeadline(rfq)}
             </span>
           </div>
           <div>
@@ -254,6 +265,7 @@ export default async function SupplierQuotePage({
       ) : !editable ? (
         <div className="rounded-xl border bg-white p-6 text-sm">
           <p>{!qualification.ok ? qualification.error : blocked?.error}</p>
+          {offer && !resubmit && <a className="text-blue-600 underline" href={`/rfq/${rfq.id}/quote?resubmit=${target!.id}`}>重新报价</a>}
           {rfq.quotes[0] && <Link href={`/supplier/quotes/${rfq.quotes[0].id}`} className="text-blue-600 underline">查看历史报价与附件</Link>}
         </div>
       ) : (
@@ -262,7 +274,7 @@ export default async function SupplierQuotePage({
             rfqId={rfq.id}
             supplierId={supplierId}
             items={items}
-            existing={existing}
+            key={`${target?.id ?? 0}-${resubmit}`} resubmitTarget={resubmit ? target! : undefined} existing={resubmit ? null : existing}
             invitationToken={invitationToken}
             successRedirect="/supplier/quotes"
           />

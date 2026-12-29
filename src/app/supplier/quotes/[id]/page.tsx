@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { findSessionUser } from "@/lib/session-user";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import RfqImages from "@/components/RfqImages";
@@ -10,8 +11,11 @@ import { WithdrawQuoteButton } from "@/components/QuoteLifecycleActions";
 import StatusBadge from "@/components/StatusBadge";
 import { safeUploadList, supplierVisibleBuyerContact } from "@/lib/rfq-dto";
 import { isOperatingRfq, canSupplierOperateRfq } from "@/lib/rfq-operating";
+import { mayOfferResubmission } from "@/lib/quote-write";
 import { quoteEditBlock } from "@/lib/quote-lifecycle";
 import { evaluateSupplierQuoteQualification } from "@/lib/quote-qualification";
+import { formatRfqDeadline } from "@/lib/rfq-deadline";
+import { summarizeQuoteAmounts, formatQuoteAmountGroups } from "@/lib/quote-amounts";
 
 function parseList(v: string | null): string[] {
   if (!v) return [];
@@ -29,9 +33,8 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
 
   const session = await auth();
   if (!session?.user) redirect("/login");
-  const user = await prisma.user.findUnique({
-    where: { email: String((session.user as any).email).toLowerCase() },
-    select: { supplierId: true, role: true, status: true },
+  const user = await findSessionUser(session, {
+    id: true, supplierId: true, role: true, status: true,
   });
   if (!user?.supplierId) redirect("/supplier");
 
@@ -49,6 +52,10 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
           contactPhone: true,
           deliveryLocation: true,
           expiresAt: true,
+          deadlineSource: true,
+          deadlineTimeZone: true,
+          deadlineLocalValue: true,
+          deadlineRecordedAt: true,
           createdAt: true,
           images: true,
           attachments: true,
@@ -71,21 +78,27 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
 
   const canDownload = user.role === "SUPPLIER" && user.status === "ACTIVE" && canSupplierOperateRfq(quote.rfq, user.supplierId);
   const qualification = canDownload ? await evaluateSupplierQuoteQualification({ supplierId: user.supplierId, rfq: quote.rfq }) : null;
+  const offer = qualification?.ok && await mayOfferResubmission(quote.rfq, quote, quote.supplierId) &&
+    !(await prisma.quote.count({ where: { rfqId: quote.rfqId, supplierId: quote.supplierId, versionNo: { gt: quote.versionNo } } }));
   const blocked = quoteEditBlock(quote);
   const totalItems = quote.rfq._count.items;
   const rfqImages = safeUploadList(parseList(quote.rfq.images), ["rfq-image", "admin-image"]);
   const attachments = safeUploadList(parseList(quote.attachments), ["quote-attachment", "admin-image"]);
   const buyerContact = supplierVisibleBuyerContact(quote.rfq);
-  const amount =
-    quote.totalAmount != null
-      ? quote.totalAmount.toLocaleString()
-      : quote.items.length > 0
-        ? "部分报价"
-        : quote.unitPrice != null
-          ? quote.unitPrice.toLocaleString()
-          : "—";
-  const currency =
-    quote.totalAmount != null ? quote.items[0]?.currency || quote.currency : quote.items[0]?.currency || quote.currency;
+  const amountGroups = summarizeQuoteAmounts(quote.items);
+  const amount = amountGroups.length > 0
+    ? formatQuoteAmountGroups(amountGroups)
+    : quote.totalAmount != null
+      ? `${quote.totalAmount.toLocaleString()} ${quote.currency}`
+      : quote.unitPrice != null
+        ? quote.unitPrice.toLocaleString()
+        : "—";
+  const amountLabel = quote.quotedCount < totalItems || amountGroups.length > 1
+    ? "已报价小计（不跨币种合并）"
+    : "报价合计";
+  const currency = amountGroups.length > 1
+    ? "混合币种（按行显示）"
+    : amountGroups[0]?.currency || quote.currency;
 
   return (
     <div className="space-y-4">
@@ -116,7 +129,7 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
           <div>
             <span className="text-xs text-slate-400 block">报价截止</span>
             <span className="text-slate-700">
-              {quote.rfq.expiresAt ? new Date(quote.rfq.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "（北京时间，历史时区未核实）" : "长期有效"}
+              {formatRfqDeadline(quote.rfq)}
             </span>
           </div>
           <div>
@@ -143,7 +156,7 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
             </span>
           </div>
           <div>
-            <span className="text-xs text-slate-400 block">报价金额</span>
+            <span className="text-xs text-slate-400 block">{amountLabel}</span>
             <span className="text-slate-800 font-mono font-semibold">{amount}</span>
           </div>
           <div>
@@ -236,6 +249,7 @@ export default async function SupplierQuoteDetail({ params }: { params: { id: st
 
       {blocked && <p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm">{blocked.error}</p>}
       <div className="flex flex-wrap gap-3">
+        {offer && <Link className="text-blue-600 underline" href={`/rfq/${quote.rfqId}/quote?resubmit=${quote.id}`}>重新报价</Link>}
         {canDownload && <a href={`/api/bulk/quotes?rfqId=${quote.rfq.id}`} className="inline-block border px-5 py-2 rounded-lg text-sm text-blue-600">{!blocked && qualification?.ok ? "下载报价 Excel 模板" : "下载报价 Excel 模板（仅供参考）"}</a>}
         {!blocked && qualification?.ok && <>
           <Link href={`/supplier/rfqs/${quote.rfq.id}`} className="inline-block bg-blue-600 text-white text-sm px-5 py-2 rounded-lg hover:bg-blue-700">修改报价</Link>

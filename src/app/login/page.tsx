@@ -2,6 +2,7 @@ import { signIn, auth } from "@/lib/auth";
 import { AuthError } from "next-auth";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { findEmailIdentityMatches, normalizeAccountEmail } from "@/lib/email-identity";
 import { bindInvitationToSupplier } from "@/lib/rfq-invitation";
 
 export default async function LoginPage({
@@ -27,11 +28,12 @@ export default async function LoginPage({
     }
     // 登录成功后按角色直接进入对应工作台（PC / 手机一致）。
     // 注意：同一请求内 auth() 读不到刚写入的 session cookie，必须从数据库确认角色。
-    const email = String(formData.get("email") || "").trim().toLowerCase();
-    const u = await prisma.user.findFirst({
-      where: { email: { equals: email, mode: "insensitive" } },
-    });
-    if (!u) redirect(inviteToken ? `/login?error=1&token=${encodeURIComponent(inviteToken)}` : "/login?error=1");
+    const email = normalizeAccountEmail(formData.get("email"));
+    const loginUsers = await findEmailIdentityMatches(prisma, email);
+    if (loginUsers.length !== 1 || loginUsers[0].status !== "ACTIVE") {
+      redirect(inviteToken ? `/login?error=1&token=${encodeURIComponent(inviteToken)}` : "/login?error=1");
+    }
+    const u = loginUsers[0];
 
     // 外部邀请绑定：登录后自动关联当前 RFQInvitation 并跳转报价页
     if (inviteToken) {

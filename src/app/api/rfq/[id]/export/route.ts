@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { findSessionUser } from "@/lib/session-user";
 import { buildQuoteMatrix, buildSupplierColumns, type ComparisonItem, type ComparisonQuote } from "@/lib/rfq-comparison";
 
 export const dynamic = "force-dynamic";
@@ -32,10 +33,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     return NextResponse.json({ success: false, code: "UNAUTHORIZED", message: "请先登录后再导出报价" }, { status: 401 });
   }
 
-  const user = await prisma.user.findUnique({
-    where: { email: String((s.user as any).email).toLowerCase() },
-    select: { id: true, role: true, status: true },
-  });
+  const user = await findSessionUser(s, { id: true, role: true, status: true });
   if (!user) {
     return NextResponse.json({ success: false, code: "UNAUTHORIZED", message: "登录凭证无效，请重新登录" }, { status: 401 });
   }
@@ -208,7 +206,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   [18, 10, 10, 12, 14, 18, 18, 12, 10, 24].forEach((w, i) => {
     ws3.getColumn(i + 1).width = Math.min(Math.max(w, 6), 40);
   });
-  ws3.addRow(["供应商", "已报价项", "总项目", "报价覆盖率", "报价币种", "部分报价金额", "完整报价总额", "有效期", "状态", "备注"]);
+  ws3.addRow(["供应商", "已报价项", "总项目", "报价覆盖率", "报价币种", "已报价小计（按币种，不合并）", "完整报价合计（仅单一币种且报齐）", "有效期", "状态", "备注"]);
   ws3.getRow(1).font = { bold: true };
   for (const q of colQuotes) {
     const quotedItems = q.items.filter((x) => x.unitPrice != null);
@@ -223,7 +221,14 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     }
     const partialText = Array.from(sumByCurrency.entries())
       .map(([cur, amount]) => `${cur} ${amount.toFixed(2)}`).join(" / ") || "—";
-    const completeText = q.totalAmount != null ? `${currencySet[0] || q.currency || "CNY"} ${q.totalAmount.toFixed(2)}` : "未完成/未报价";
+    const allItemsQuoted = cnt >= totalItems;
+    const completeText = !allItemsQuoted
+      ? "未报齐；见已报价小计"
+      : currencySet.length > 1
+        ? "混合币种；按明细/分组结算，不生成单一总额"
+        : q.totalAmount != null
+          ? `${currencySet[0] || q.currency || "CNY"} ${q.totalAmount.toFixed(2)}`
+          : "未完成/未报价";
     const validText = q.validUntil ? new Date(q.validUntil).toISOString().slice(0, 10) : "未声明";
     ws3.addRow([
       `${q.supplier.shortName || q.supplier.name || ""} · V${q.versionNo}`,
@@ -254,7 +259,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     if (quotes.length === 0) return;
     const sheet = workbook.addWorksheet(name);
     sheet.addRow([
-      "报价ID", "版本", "前序报价ID", "供应商", "状态", "报价原总额", "报价原币种", "报价原数量", "旧整单单价（不拆分）",
+      "报价ID", "版本", "前序报价ID", "供应商", "状态", "报价主记录金额（单一币种小计；混币为空）", "报价主记录币种（混币受旧结构限制，以明细币种为准）", "报价原数量", "旧整单单价（不拆分）",
       "询价明细ID", "件号", "原明细数量", "原明细单价", "原明细币种", "明细MOQ", "明细交期", "明细库存状态", "明细质量等级", "明细备注",
       "报价MOQ", "报价交期", "报价库存状态", "质保", "付款条件", "贸易条款", "报价备注", "报价有效期", "询价期望交货时间", "询价交货地点", "原报价创建时间",
     ]);

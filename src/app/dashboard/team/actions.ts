@@ -4,6 +4,13 @@ import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { findSessionUser } from "@/lib/session-user";
+import {
+  EmailIdentityConflictError,
+  isEmailUniqueConstraintError,
+  lockAndAssertEmailAvailable,
+  normalizeAccountEmail,
+} from "@/lib/email-identity";
 
 export interface TeamActionResult {
   success: boolean;
@@ -14,12 +21,16 @@ export interface TeamActionResult {
 /** 当前登录用户（服务端会话取身份，不信任前端参数） */
 async function findOwner() {
   const session = await auth();
-  const email = (session?.user as any)?.email;
-  if (!email) return null;
-  return prisma.user.findUnique({
-    where: { email: String(email).toLowerCase() },
-    select: { id: true, role: true, isOwner: true, buyerCompanyId: true, company: true },
+  const user = await findSessionUser(session, {
+    id: true,
+    role: true,
+    status: true,
+    isOwner: true,
+    buyerCompanyId: true,
+    company: true,
   });
+  if (!user || user.status !== "ACTIVE") return null;
+  return user;
 }
 
 export async function addTeamMember(
@@ -36,7 +47,7 @@ export async function addTeamMember(
     }
 
     const name = String(formData.get("name") || "").trim();
-    const email = String(formData.get("email") || "").trim().toLowerCase();
+    const email = normalizeAccountEmail(formData.get("email"));
     const phone = String(formData.get("phone") || "").trim();
     const password = String(formData.get("password") || "");
     const position = String(formData.get("position") || "").trim();
@@ -48,33 +59,33 @@ export async function addTeamMember(
       return { success: false, error: "初始密码至少 6 位" };
     }
 
-    const exists = await prisma.user.findUnique({ where: { email } });
-    if (exists) {
-      return { success: false, error: "该邮箱已注册，请更换邮箱或直接为其重置密码" };
-    }
-
     const passwordHash = await bcrypt.hash(password, 10);
-    await prisma.user.create({
-      data: {
-        email,
-        name,
-        phone: phone || null,
-        passwordHash,
-        position: position || "采购员",
-        role: "BUYER",
-        buyerCompanyId: owner.buyerCompanyId,
-        isOwner: false,
-        company: owner.company || undefined,
-        status: "ACTIVE",
-      },
+    await prisma.$transaction(async (tx) => {
+      const normalizedEmail = await lockAndAssertEmailAvailable(tx, email);
+      await tx.user.create({
+        data: {
+          email: normalizedEmail,
+          name,
+          phone: phone || null,
+          passwordHash,
+          position: position || "采购员",
+          role: "BUYER",
+          buyerCompanyId: owner.buyerCompanyId,
+          isOwner: false,
+          company: owner.company || undefined,
+          status: "ACTIVE",
+        },
+      });
     });
 
     revalidatePath("/dashboard/team");
     return { success: true, message: `已添加采购员「${name}」，初始密码可登录` };
   } catch (e: any) {
-    console.error("addTeamMember error:", e);
-    if (e?.code === "P2002") return { success: false, error: "该邮箱已注册，请更换邮箱" };
-    return { success: false, error: e instanceof Error ? e.message : "添加失败，请稍后重试" };
+    console.error("addTeamMember error:", { code: e?.code || e?.name || "UNKNOWN" });
+    if (e instanceof EmailIdentityConflictError || isEmailUniqueConstraintError(e)) {
+      return { success: false, error: "该邮箱已注册，请更换邮箱或直接为其重置密码" };
+    }
+    return { success: false, error: "添加失败，请稍后重试" };
   }
 }
 

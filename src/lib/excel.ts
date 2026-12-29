@@ -461,6 +461,122 @@ export function getHeaderCells(wb: XLSX.WorkBook, sheetName: string, headerRow: 
   return row.map((c) => String(c ?? "").trim());
 }
 
+/** RFQItem.quantity 在 Prisma/PostgreSQL 中为 32 位有符号整数。 */
+export const RFQ_QUANTITY_MAX = 2147483647;
+
+export type QuantityParseError = "EMPTY" | "INVALID" | "OUT_OF_RANGE";
+
+/**
+ * 严格解析采购数量。
+ * 仅接受完整正整数、合法千位分隔整数（1,234）和小数位全为 0 的数值形式（3.00）。
+ * 不使用 parseInt 的前缀截断，因此 1.5、2abc、1e3、错误分组的 1,2 均报错。
+ */
+export function parsePositiveIntegerQuantity(raw: string): {
+  value: number | null;
+  error?: QuantityParseError;
+} {
+  const text = raw.trim();
+  if (!text) return { value: null, error: "EMPTY" };
+
+  const plainInteger = /^([+-]?\d+)(?:\.0+)?$/.exec(text);
+  const groupedInteger = /^([+-]?\d{1,3}(?:,\d{3})+)(?:\.0+)?$/.exec(text);
+  const match = groupedInteger || plainInteger;
+  if (!match) return { value: null, error: "INVALID" };
+
+  const integerText = match[1].replace(/[+,]/g, "");
+  const isNegative = integerText.startsWith("-");
+  const normalized = (isNegative ? integerText.slice(1) : integerText).replace(/^0+/, "") || "0";
+
+  if (isNegative || normalized === "0") {
+    return { value: null, error: "INVALID" };
+  }
+  if (
+    normalized.length > String(RFQ_QUANTITY_MAX).length ||
+    (normalized.length === String(RFQ_QUANTITY_MAX).length && normalized > String(RFQ_QUANTITY_MAX))
+  ) {
+    return { value: null, error: "OUT_OF_RANGE" };
+  }
+
+  const value = Number(normalized);
+  if (!Number.isSafeInteger(value) || value <= 0 || value > RFQ_QUANTITY_MAX) {
+    return { value: null, error: value > RFQ_QUANTITY_MAX ? "OUT_OF_RANGE" : "INVALID" };
+  }
+  return { value };
+}
+
+/**
+ * 服务端 JSON/FormData 数量归一化：number 按原始数值判断，string 沿用严格文本规则。
+ * 不使用 parseInt，不把 null/undefined 默认为 1，不接受科学计数法文本或前缀截断。
+ */
+export function parseRfqQuantityInput(raw: unknown): {
+  value: number | null;
+  error?: QuantityParseError;
+  displayRaw: string;
+} {
+  if (raw === null || raw === undefined) {
+    return { value: null, error: "EMPTY", displayRaw: "" };
+  }
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw) || !Number.isInteger(raw) || raw <= 0) {
+      return { value: null, error: "INVALID", displayRaw: String(raw) };
+    }
+    if (raw > RFQ_QUANTITY_MAX) {
+      return { value: null, error: "OUT_OF_RANGE", displayRaw: String(raw) };
+    }
+    return { value: raw, displayRaw: String(raw) };
+  }
+  if (typeof raw === "string") {
+    const parsed = parsePositiveIntegerQuantity(raw);
+    return { ...parsed, displayRaw: raw.trim() };
+  }
+  return { value: null, error: "INVALID", displayRaw: String(raw) };
+}
+
+type QuantityCellInput = {
+  formattedText: string;
+  numericValue?: number;
+};
+
+/**
+ * 数量列单独读取原始数值单元格。
+ * sheet_to_json(raw:false) 会应用 Excel 数字格式，例如 1.5 显示为 0 格式的“2”；
+ * 因此 t==="n" 时必须以 cell.v 原始数值判断，文本单元格才走严格字符串规则。
+ */
+function readQuantityCell(
+  ws: XLSX.WorkSheet,
+  rowIndex: number,
+  colIndex: number | undefined,
+  formattedText: string
+): QuantityCellInput {
+  if (colIndex === undefined) return { formattedText };
+  const address = XLSX.utils.encode_cell({ r: rowIndex, c: colIndex });
+  const cell = ws[address];
+  if (cell && cell.t === "n" && typeof cell.v === "number") {
+    return { formattedText, numericValue: cell.v };
+  }
+  return { formattedText };
+}
+
+function parseQuantityCell(input: QuantityCellInput): {
+  value: number | null;
+  error?: QuantityParseError;
+  displayRaw: string;
+} {
+  if (input.numericValue !== undefined) {
+    const numericValue = input.numericValue;
+    if (!Number.isFinite(numericValue) || !Number.isInteger(numericValue) || numericValue <= 0) {
+      return { value: null, error: "INVALID", displayRaw: String(numericValue) };
+    }
+    if (numericValue > RFQ_QUANTITY_MAX) {
+      return { value: null, error: "OUT_OF_RANGE", displayRaw: String(numericValue) };
+    }
+    return { value: numericValue, displayRaw: String(numericValue) };
+  }
+
+  const parsed = parsePositiveIntegerQuantity(input.formattedText);
+  return { ...parsed, displayRaw: input.formattedText };
+}
+
 /** 解析指定 sheet 为采购明细（件号强制字符串；数量转数字） */
 export function parseSheet(
   wb: XLSX.WorkBook,
@@ -486,6 +602,7 @@ export function parseSheet(
 
     const partNumber = cell(mapping.partNumber);
     const quantityRaw = cell(mapping.quantity);
+    const quantityInput = readQuantityCell(ws, r, mapping.quantity, quantityRaw);
     const errors: string[] = [];
 
     const brandName = cell(mapping.brandName);
@@ -503,20 +620,25 @@ export function parseSheet(
       continue;
     }
 
-    if (mapping.partNumber !== undefined && !partNumber) {
-      errors.push(`第 ${r + 1} 行件号为空`);
+    // 采购商模板仅将配件名称、数量作为必填；件号按当前表单规则允许为空。
+    if (mapping.productName !== undefined && !productName) {
+      errors.push(`第 ${r + 1} 行配件名称为空`);
     }
     let quantity: number | null = null;
     if (mapping.quantity !== undefined) {
-      const cleaned = quantityRaw.replace(/,/g, "").replace(/\.0+$/g, "");
-      if (!cleaned) {
+      const parsedQuantity = parseQuantityCell(quantityInput);
+      if (parsedQuantity.error === "EMPTY") {
         errors.push(`第 ${r + 1} 行数量为空`);
+      } else if (parsedQuantity.error === "OUT_OF_RANGE") {
+        errors.push(
+          `第 ${r + 1} 行数量超出数据库整数范围（${parsedQuantity.displayRaw}），最大为 ${RFQ_QUANTITY_MAX.toLocaleString("en-US")}`
+        );
+      } else if (parsedQuantity.error === "INVALID") {
+        errors.push(
+          `第 ${r + 1} 行数量无效（${parsedQuantity.displayRaw}），必须是完整正整数；数值单元格按原始数值校验，文本可使用千位分隔符（如 1,234）或整数小数形式（如 3.0）`
+        );
       } else {
-        quantity = parseInt(cleaned, 10);
-        if (isNaN(quantity) || quantity <= 0) {
-          errors.push(`第 ${r + 1} 行数量无效（${quantityRaw}）`);
-          quantity = null;
-        }
+        quantity = parsedQuantity.value;
       }
     }
 

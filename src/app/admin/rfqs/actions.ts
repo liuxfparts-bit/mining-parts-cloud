@@ -69,19 +69,23 @@ export async function setRfqBusinessAuthenticity(id: number, value: string) {
   assertBusinessAuthenticity(value);
   const actorUserId = Number((session.user as any).id) || null;
 
-  const before = await prisma.rFQ.findUnique({
-    where: { id },
-    select: {
-      businessAuthenticity: true,
-      quotes: { where: { status: "ACCEPTED" }, select: { id: true, businessAuthenticity: true } },
-    },
-  });
-  if (!before) throw new Error("询价不存在");
-  if (before.quotes.some((q) => q.businessAuthenticity !== value)) {
-    throw new Error("已接受报价必须与所属 RFQ 保持相同业务真实性；请先核对已接受报价");
-  }
+  const before = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT "id" FROM "RFQ" WHERE "id" = ${id} FOR UPDATE`;
+    const before = await tx.rFQ.findUnique({
+      where: { id },
+      select: {
+        businessAuthenticity: true,
+        quotes: { where: { status: "ACCEPTED" }, select: { id: true, businessAuthenticity: true } },
+      },
+    });
+    if (!before) throw new Error("询价不存在");
+    if (before.quotes.some((q) => q.businessAuthenticity !== value)) {
+      throw new Error("已接受报价必须与所属 RFQ 保持相同业务真实性；请先核对已接受报价");
+    }
 
-  await prisma.rFQ.update({ where: { id }, data: { businessAuthenticity: value } });
+    await tx.rFQ.update({ where: { id }, data: { businessAuthenticity: value } });
+    return before;
+  });
 
   await writeSecurityAudit({
     actorUserId,
@@ -106,21 +110,27 @@ export async function setQuoteBusinessAuthenticity(id: number, value: string) {
   assertBusinessAuthenticity(value);
   const actorUserId = Number((session.user as any).id) || null;
 
-  const quote = await prisma.quote.findUnique({
-    where: { id },
-    select: {
-      rfqId: true,
-      status: true,
-      businessAuthenticity: true,
-      rfq: { select: { businessAuthenticity: true } },
-    },
-  });
-  if (!quote) throw new Error("报价不存在");
-  if (quote.status === "ACCEPTED" && value !== quote.rfq.businessAuthenticity) {
-    throw new Error("已接受报价必须与所属 RFQ 保持相同业务真实性；请改为归类整个 RFQ");
-  }
+  const quote = await prisma.$transaction(async tx => {
+    const owner = await tx.quote.findUnique({ where: { id }, select: { rfqId: true } });
+    if (!owner) throw new Error("报价不存在");
+    await tx.$queryRaw`SELECT "id" FROM "RFQ" WHERE "id" = ${owner.rfqId} FOR UPDATE`;
+    const quote = await tx.quote.findUnique({
+      where: { id },
+      select: {
+        rfqId: true,
+        status: true,
+        businessAuthenticity: true,
+        rfq: { select: { businessAuthenticity: true } },
+      },
+    });
+    if (!quote) throw new Error("报价不存在");
+    if (quote.status === "ACCEPTED" && value !== quote.rfq.businessAuthenticity) {
+      throw new Error("已接受报价必须与所属 RFQ 保持相同业务真实性；请改为归类整个 RFQ");
+    }
 
-  await prisma.quote.update({ where: { id }, data: { businessAuthenticity: value } });
+    await tx.quote.update({ where: { id }, data: { businessAuthenticity: value } });
+    return quote;
+  });
   await writeSecurityAudit({
     actorUserId,
     action: "QUOTE_BUSINESS_AUTHENTICITY_CHANGED",

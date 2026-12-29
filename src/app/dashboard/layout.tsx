@@ -3,22 +3,20 @@ export const dynamic = "force-dynamic";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { findSessionUser } from "@/lib/session-user";
 import DashboardShell from "./DashboardShell";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const s = await auth();
   if (!s) redirect("/login");
-  const user = await prisma.user.findUnique({
-    where: { email: String((s.user as any).email).toLowerCase() },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      role: true,
-      isOwner: true,
-      position: true,
-      buyerCompanyId: true,
-    },
+  const user = await findSessionUser(s, {
+    id: true,
+    name: true,
+    email: true,
+    role: true,
+    isOwner: true,
+    position: true,
+    buyerCompanyId: true,
   });
   if (!user) redirect("/login");
   if (user.role === "ADMIN") redirect("/admin");

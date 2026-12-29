@@ -5,6 +5,7 @@ import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { recordQuoteSession } from "@/lib/quote-session";
+import { findEmailIdentityMatches, normalizeAccountEmail } from "@/lib/email-identity";
 import { prisma } from "./prisma";
 
 class InvalidLogin extends CredentialsSignin {
@@ -25,17 +26,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         password: { label: "密码", type: "password" },
       },
       async authorize(credentials) {
-        const email = String(credentials?.email || "").trim().toLowerCase();
+        const email = normalizeAccountEmail(credentials?.email);
         const password = credentials?.password as string;
         if (!email || !password) return null;
 
-        // insensitive 兜底：兼容历史大小写混存的邮箱，避免“重置成功但登录失败”
-        const user = await prisma.user.findFirst({
-          where: { email: { equals: email, mode: "insensitive" } },
-          orderBy: { id: "asc" },
-        });
-        if (!user || !user.passwordHash) return null;
-        if (user.status !== "ACTIVE") return null;
+        // 仅当归一化邮箱唯一匹配时继续密码校验；存在大小写碰撞账号时拒绝，
+        // 不按最低 ID 选择，避免进入错误账号。
+        const users = await findEmailIdentityMatches(prisma, email);
+        if (users.length !== 1) return null;
+        const user = users[0];
+        if (!user.passwordHash || user.status !== "ACTIVE") return null;
 
         const ok = await bcrypt.compare(password, user.passwordHash);
         if (!ok) throw new InvalidLogin();

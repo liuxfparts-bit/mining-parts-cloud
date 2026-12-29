@@ -62,10 +62,12 @@ function isErrorRow(r: Row): boolean {
 export default function BulkUploader({
   endpoint,
   title,
+  quoteTarget,
   templateParams = "",
 }: {
   endpoint: string;
   title: string;
+  quoteTarget?: { rfqId: number; intent: string; expectedQuoteId: string; expectedVersion: string };
   templateParams?: string;
 }) {
   const [file, setFile] = useState<File | null>(null);
@@ -78,6 +80,7 @@ export default function BulkUploader({
   const [query, setQuery] = useState("");
   // REVIEW-FIX 审阅项三：文件身份指纹 + 请求序号，防止换文件后沿用旧预览 / 旧响应覆盖新状态。
   const [previewedFileKey, setPreviewedFileKey] = useState<string>("");
+  const requestId = useRef("");
   const fileSeq = useRef(0);
   const reqSeq = useRef(0);
 
@@ -87,6 +90,7 @@ export default function BulkUploader({
     if (busyMode === "confirm") return;
     fileSeq.current += 1;
     reqSeq.current += 1;
+    if (quoteTarget) requestId.current = "";
     setFile(next);
     setPreview(null);
     setResult(null);
@@ -109,6 +113,10 @@ export default function BulkUploader({
     setResult(null);
     try {
       const fd = new FormData();
+      if (quoteTarget) {
+        for (const [name, value] of Object.entries(quoteTarget)) fd.append(name, String(value));
+        if (quoteTarget.intent === "RESUBMIT") fd.append("requestId", requestId.current ||= crypto.randomUUID());
+      }
       fd.append("mode", mode);
       fd.append("file", file);
       if (preview?.token) fd.append("token", preview.token);

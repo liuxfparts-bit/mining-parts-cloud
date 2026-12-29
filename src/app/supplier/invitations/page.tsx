@@ -1,6 +1,7 @@
 import { summarizeQuoteParticipation } from "@/lib/rfq-comparison";
 export const dynamic = "force-dynamic";
 
+import { supplierResubmissionTargets } from "@/lib/quote-write";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { redirect } from "next/navigation";
@@ -65,6 +66,7 @@ export default async function SupplierInvitationsPage({
     take: pageSize,
   });
 
+  const targets = await supplierResubmissionTargets(supplierId, invitations.map(inv => inv.rfq.id));
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -127,7 +129,7 @@ export default async function SupplierInvitationsPage({
                     <div className="text-xs text-gray-400 mt-0.5">
                       {inv.rfq._count.items} 个采购项目 · 当前报价 {summarizeQuoteParticipation(inv.rfq, inv.rfq.quotes).current} 家 · 邀请时间{" "}
                       {inv.invitedAt.toLocaleString("zh-CN")}
-                      {inv.rfq.expiresAt ? ` · 截止 ${inv.rfq.expiresAt.toLocaleString("zh-CN")}` : ""}
+                      {inv.rfq.expiresAt ? ` · 截止 ${inv.rfq.expiresAt.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "（北京时间，历史时区未核实）"}` : ""}
                     </div>
                     {inv.rejectReason && (
                       <div className="text-xs text-red-600 mt-1">暂不报价原因：{inv.rejectReason}</div>
@@ -141,6 +143,7 @@ export default async function SupplierInvitationsPage({
                     >
                       查看询价
                     </Link>
+                    {targets.has(inv.rfq.id) && <Link className="text-blue-600 underline" href={`/rfq/${inv.rfq.id}/quote?resubmit=${targets.get(inv.rfq.id)}`}>重新报价</Link>}
                     {isRejected ? (
                       <span className="text-xs text-gray-400 self-center">已拒绝</span>
                     ) : isQuoted ? (

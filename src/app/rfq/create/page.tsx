@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import RFQForm from "@/components/RFQForm";
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { findSessionUser } from "@/lib/session-user";
 import { requireVerifiedBuyer } from "@/lib/buyer-company";
 import { resolveRfqTarget } from "@/lib/rfq-target";
 
@@ -36,13 +36,7 @@ export default async function NewRFQPage({
   if (!session?.user) {
     accessNotice = "发布定向询价需要先登录，并完成采购企业认证。当前供应商/产品/件号只保存在本页 URL 中，不含联系人信息。";
   } else {
-    const email = String((session.user as any).email || "").trim().toLowerCase();
-    const sessionUser = email
-      ? await prisma.user.findUnique({
-          where: { email },
-          select: { id: true, role: true },
-        })
-      : null;
+    const sessionUser = await findSessionUser(session, { id: true, role: true });
     if (!sessionUser) {
       accessNotice = "登录状态已失效，请重新登录后返回本页。";
     } else if (sessionUser.role !== "BUYER") {

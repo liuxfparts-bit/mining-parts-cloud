@@ -28,12 +28,12 @@ export function quoteEditBlock(quote: { status: unknown } | null | undefined) {
   if (!quote || quote.status === "PENDING") return null;
   if (!isQuoteStatus(quote.status)) console.warn("QUOTE_STATUS_UNKNOWN: write blocked");
   return quote.status === "WITHDRAWN"
-    ? { code: "QUOTE_WITHDRAWN", error: "报价已撤回，历史报价与附件保留；当前不能重新提交或修改。" }
+    ? { code: "QUOTE_WITHDRAWN", error: "此版本已撤回，历史报价与附件仍可查看。" }
     : { code: "QUOTE_NOT_EDITABLE", error: "该报价已处于不可编辑状态，不能修改或重新提交。" };
 }
 
-/** READ phase is deliberately closed, independent of environment variables. */
-export const QUOTE_RESUBMISSION_ENABLED = false;
+/** Only a server environment can enable explicit resubmission. */
+export const QUOTE_RESUBMISSION_ENABLED = typeof process !== "undefined" && typeof window === "undefined" && process.env.QUOTE_RESUBMISSION_ENABLED === "1";
 
 /** Latest is determined before status/authenticity filtering. Never revive an older row. */
 export function latestQuoteVersions<T extends { supplierId: number; rfqId?: number; versionNo?: number }>(quotes: readonly T[]): T[] {

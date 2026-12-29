@@ -1,3 +1,4 @@
+import { supplierResubmissionTargets } from "@/lib/quote-write";
 export const dynamic = "force-dynamic";
 
 import SupplierReviewStatus from "@/components/SupplierReviewStatus";
@@ -65,7 +66,8 @@ export default async function SupplierHome() {
   });
 
   // 待报价询价：公开征集中的 RFQ 且当前供应商尚未报价
-  const pendingRfqCount = await prisma.rFQ.count({
+  const targets = await supplierResubmissionTargets(supplier.id);
+  const pendingRfqCount = targets.size + await prisma.rFQ.count({
     where: {
       status: "COLLECTING",
       visibility: "PUBLIC",
@@ -109,7 +111,7 @@ export default async function SupplierHome() {
 
   // ===== 最新询价（含已报价标记）=====
   const recentRfqs = await prisma.rFQ.findMany({
-    where: { status: "COLLECTING", visibility: "PUBLIC" },
+    where: { OR: [{ status: "COLLECTING", visibility: "PUBLIC" }, { id: { in: [...targets.keys()] } }] },
     include: {
       partNumber: true,
       _count: { select: { items: true } },
@@ -293,7 +295,7 @@ export default async function SupplierHome() {
                           {r.expiresAt ? new Date(r.expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "（北京时间，历史时区未核实）" : "长期有效"}
                         </td>
                         <td className="px-4 py-3">
-                          {quoted ? (
+                          {targets.has(r.id) ? <Link className="text-blue-600 underline" href={`/rfq/${r.id}/quote?resubmit=${targets.get(r.id)}`}>重新报价</Link> : quoted ? (
                             <span className="text-[11px] px-2 py-1 rounded bg-slate-100 text-slate-400">已报价</span>
                           ) : (
                             <Link

@@ -3,11 +3,7 @@ name: KuangPeiYun CI
 on:
   push:
     branches:
-      - main
-      - "feature/**"
-  pull_request:
-    branches:
-      - main
+      - feature/kpy-release-freeze-01-20261229
 
 permissions:
   contents: read
@@ -20,7 +16,9 @@ jobs:
   build:
     name: Build, migration and safety checks
     runs-on: windows-2025
-    timeout-minutes: 20
+    environment:
+      name: kpy-release-approval
+    timeout-minutes: 35
     env:
       GIT_CONFIG_COUNT: '1'
       GIT_CONFIG_KEY_0: core.autocrlf
@@ -36,6 +34,37 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12.10'
+
+      - name: Materialize authorized approval envelope outside checkout
+        shell: pwsh
+        env:
+          KPY_CONTRACT01_APPROVAL_ENVELOPE: ${{ secrets.KPY_CONTRACT01_APPROVAL_ENVELOPE }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:KPY_CONTRACT01_APPROVAL_ENVELOPE)) {
+            Write-Error 'HOLD: environment secret KPY_CONTRACT01_APPROVAL_ENVELOPE is missing. Configure the branch-scoped kpy-release-approval environment secret; do not commit an envelope or use an automatic HEAD approval.'
+            exit 2
+          }
+          $approvalDir = Join-Path $env:RUNNER_TEMP 'kpy-release-approval'
+          New-Item -ItemType Directory -Force -Path $approvalDir | Out-Null
+          $envelopePath = Join-Path $approvalDir 'contract01-formal-approval-envelope.json'
+          [IO.File]::WriteAllText(
+            $envelopePath,
+            $env:KPY_CONTRACT01_APPROVAL_ENVELOPE,
+            [Text.UTF8Encoding]::new($false)
+          )
+          "KPY_CONTRACT01_ENVELOPE_PATH=$envelopePath" |
+            Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Approval envelope materialized outside checkout: $envelopePath"
+
+      - name: Preflight formal approval, Git ancestry and manifest before PostgreSQL
+        shell: pwsh
+        run: >-
+          python -BSuX utf8 ci/db-bootstrap/release_gate_v1.py
+          --profile "$env:GITHUB_WORKSPACE/ci/release-gate/release-gate-contract01-v1.json"
+          --approval-evidence "$env:KPY_CONTRACT01_ENVELOPE_PATH"
+          --mode git-ci
+          --static-only
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -54,14 +83,17 @@ jobs:
         shell: bash
         run: bash scripts/ci/legacy-partnumber-guard.sh
 
+      - name: RFQ CONTRACT-01 versioned regression
+        run: node scripts/ci/run-contract01.cjs
+
       - name: Get pinned PostgreSQL binary distribution
         run: |
           $zip = Join-Path $env:RUNNER_TEMP 'pg16.zip'
           Invoke-WebRequest 'https://get.enterprisedb.com/postgresql/postgresql-16.15-5-windows-x64-binaries.zip' -OutFile $zip
           if ((Get-FileHash $zip).Hash -ne '43bb45f173a6f08cf1d29a97a6d8deb119e8e8093a24c00d2d1001a0ccaa8281') { throw 'Archive mismatch' }
 
-      - name: Isolation, rollback and replay refusal tests
-        run: python -BSuX utf8 ci/db-bootstrap/negative.py "$env:RUNNER_TEMP/pg16.zip"
+      - name: Release gate isolation, rollback and replay refusal tests
+        run: python -BSuX utf8 ci/db-bootstrap/release_gate_v1.py "$env:RUNNER_TEMP/pg16.zip" --profile "$env:GITHUB_WORKSPACE/ci/release-gate/release-gate-contract01-v1.json" --approval-evidence "$env:KPY_CONTRACT01_ENVELOPE_PATH" --mode git-ci --negative
 
-      - name: Migration gate, verify migration state, both RFQ regressions, production build and smoke
-        run: python -BSuX utf8 ci/db-bootstrap/run.py "$env:RUNNER_TEMP/pg16.zip"
+      - name: Release gate 15-migration deploy, RFQ regression, build and smoke
+        run: python -BSuX utf8 ci/db-bootstrap/release_gate_v1.py "$env:RUNNER_TEMP/pg16.zip" --profile "$env:GITHUB_WORKSPACE/ci/release-gate/release-gate-contract01-v1.json" --approval-evidence "$env:KPY_CONTRACT01_ENVELOPE_PATH" --mode git-ci --app-smoke

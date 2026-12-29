@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { findSessionUser } from "@/lib/session-user";
 import { getBuyerCompanyForUser } from "@/lib/buyer-company";
 import { toggleMemberStatus, resetMemberPassword } from "./actions";
 import AddMemberForm from "./AddMemberForm";
@@ -11,11 +11,13 @@ import { Users, KeyRound, Ban, CheckCircle2 } from "lucide-react";
 export default async function BuyerTeamPage() {
   const s = await auth();
   if (!s) redirect("/login");
-  const user = await prisma.user.findUnique({
-    where: { email: String((s.user as any).email).toLowerCase() },
-    select: { id: true, role: true, isOwner: true },
+  const user = await findSessionUser(s, {
+    id: true,
+    role: true,
+    status: true,
+    isOwner: true,
   });
-  if (!user || user.role !== "BUYER") redirect("/dashboard");
+  if (!user || user.status !== "ACTIVE" || user.role !== "BUYER") redirect("/dashboard");
   // 仅主账号可见团队管理
   if (!user.isOwner) redirect("/dashboard");
 

@@ -1,7 +1,9 @@
+import { supplierResubmissionTargets } from "@/lib/quote-write";
 export const dynamic = "force-dynamic";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { findSessionUser } from "@/lib/session-user";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import StatusBadge from "@/components/StatusBadge";
@@ -17,9 +19,8 @@ export default async function SupplierQuotes({
 }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
-  const user = await prisma.user.findUnique({
-    where: { email: String((session.user as any).email).toLowerCase() },
-    select: { supplierId: true, role: true, status: true },
+  const user = await findSessionUser(session, {
+    id: true, supplierId: true, role: true, status: true,
   });
   if (!user?.supplierId) redirect("/supplier");
 
@@ -80,6 +81,7 @@ export default async function SupplierQuotes({
     take: pageSize,
   });
 
+  const targets = await supplierResubmissionTargets(user.supplierId, quotes.map(q => q.rfqId));
   const href = (p: number, ps: number) => {
     const sp = new URLSearchParams({ page: String(p), pageSize: String(ps) });
     if (q) sp.set("q", q);
@@ -186,7 +188,7 @@ export default async function SupplierQuotes({
                       >
                         查看报价 →
                       </Link>
-                      {qo.status === "WITHDRAWN" && <p className="mt-1 text-xs text-slate-500">已撤回，当前不能重报</p>}
+                      {targets.get(qo.rfqId) === qo.id && <Link className="block text-blue-600 underline" href={`/rfq/${qo.rfqId}/quote?resubmit=${qo.id}`}>重新报价</Link>}
                       {user.role === "SUPPLIER" && user.status === "ACTIVE" && canSupplierOperateRfq(qo.rfq, user.supplierId) && (
                         <a href={`/api/bulk/quotes?rfqId=${qo.rfq.id}`} className="block mt-1 text-xs text-blue-600">下载模板（仅供参考）</a>
                       )}

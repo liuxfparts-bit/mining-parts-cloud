@@ -4,6 +4,11 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { bindInvitationToSupplier } from "@/lib/rfq-invitation";
 import { writeBusinessEvent } from "@/lib/analytics";
+import {
+  EmailIdentityConflictError,
+  isEmailUniqueConstraintError,
+  lockAndAssertEmailAvailable,
+} from "@/lib/email-identity";
 
 export async function POST(req: Request) {
   try {
@@ -22,20 +27,17 @@ export async function POST(req: Request) {
     const requestedRole = body.role;
     const inviteToken = body.token;
 
-    const existing = await prisma.user.findUnique({ where: { email } });
-    if (existing) {
-      return NextResponse.json({ success: false, message: "该邮箱已注册，请直接登录", code: "EMAIL_EXISTS" }, { status: 409 });
-    }
-
+    // 邮箱查重在下方各角色创建事务内加 advisory lock 后执行，避免并发大小写注册穿透。
     const passwordHash = await bcrypt.hash(password, 10);
 
     if (requestedRole === "BUYER") {
       // 采购商：建 User + 默认企业（唯一主账号），企业认证资料后续在「企业认证」页完善
       const buyerName = (body.company || "").trim() || `${contactName}的企业`;
       const createdUser = await prisma.$transaction(async (tx) => {
+        const normalizedEmail = await lockAndAssertEmailAvailable(tx, email);
         const user = await tx.user.create({
           data: {
-            email,
+            email: normalizedEmail,
             name: contactName,
             phone,
             passwordHash,
@@ -72,9 +74,10 @@ export async function POST(req: Request) {
     }
 
     const createdUser = await prisma.$transaction(async (tx) => {
+      const normalizedEmail = await lockAndAssertEmailAvailable(tx, email);
       const user = await tx.user.create({
         data: {
-          email,
+          email: normalizedEmail,
           name: contactName,
           passwordHash,
           role: "SUPPLIER",
@@ -119,7 +122,7 @@ export async function POST(req: Request) {
       inviteToken: inviteToken || null,
     });
   } catch (e: any) {
-    if (e?.code === "P2002" && String(e?.meta?.target || "").includes("email")) {
+    if (e instanceof EmailIdentityConflictError || isEmailUniqueConstraintError(e)) {
       return NextResponse.json({ success: false, message: "该邮箱已注册，请直接登录", code: "EMAIL_EXISTS" }, { status: 409 });
     }
     console.error("register failed", { code: typeof e?.code === "string" ? e.code : "INTERNAL" });

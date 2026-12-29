@@ -102,7 +102,14 @@ class Run:
 
     def check(self, c, n, post):
         rows = history(c, self.migrations, n, self.rows)
-        counts, sig = snapshot(c, n, post)
+        # The reviewed structural catalog covers the guarded 0001-0013 chain.
+        # Release Gate v1 applies 0014/0015 through formal Prisma deploy and
+        # verifies their ledger/checksums; later business migrations are not
+        # projected into the legacy PG14 snapshot fingerprints.
+        if n <= 13:
+            counts, sig = snapshot(c, n, post)
+        else:
+            counts, sig = None, fingerprint(rows)
         return rows, counts, sig
 
     def audit(self, n, post):

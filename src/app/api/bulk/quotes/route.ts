@@ -5,9 +5,10 @@ import { prisma } from "@/lib/prisma";
 import { bulkActor, newBatchToken, num, str, validateRowCount } from "@/lib/bulk-import";
 import { canSupplierOperateRfq } from "@/lib/rfq-operating";
 import { markSupplierInvitationsQuoted } from "@/lib/rfq-invitation";
-import { quoteEditBlock } from "@/lib/quote-lifecycle";
 import { evaluateSupplierQuoteQualification, QuoteQualificationError, BatchConcurrentConfirmError } from "@/lib/quote-qualification";
-import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict, quoteLockTimeout, assertQuoteEditable, bindOrdinaryQuote, assertOrdinaryQuoteBinding, OrdinaryQuoteBinding } from "@/lib/quote-write";
+import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict, quoteLockTimeout,
+  canonical, checkResubmission, resubmissionResult, bindOrdinaryQuote, assertOrdinaryQuoteBinding, OrdinaryQuoteBinding } from "@/lib/quote-write";
+import { summarizeQuoteAmounts, singleQuoteCurrency } from "@/lib/quote-amounts";
 
 export const dynamic = "force-dynamic";
 
@@ -537,18 +538,22 @@ export async function POST(req: Request) {
   const vuResolved = resolveQuoteValidUntil(validForVu);
   const quoteValidUntil = vuResolved.status === "OK" ? vuResolved.ymd : (vuResolved.status === "EMPTY" ? "未声明" : "");
   const quoteValidUntilScope = vuResolved.status === "CONFLICT" ? "" : "本次整份报价";
+  const requestTarget = { intent: fd.get("intent"), expectedQuoteId: fd.get("expectedQuoteId"),
+    expectedVersion: fd.get("expectedVersion"), requestId: fd.get("requestId") };
+  if (fd.has("rfqId") && Number(fd.get("rfqId")) !== rfqId)
+    return NextResponse.json({ error: "文件与当前询价不一致，请重新预览" }, { status: 409 });
   if (mode === "preview") {
-    const blocked = quoteEditBlock(await prisma.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId! }, orderBy: { versionNo: "desc" }, select: { status: true } }));
-    if (blocked) return NextResponse.json(blocked, { status: 409 });
     const token = newBatchToken("QUOTE");
     try {
       await prisma.$transaction(async tx => {
-        await lockQuoteActor(tx, rfqId, access);
+        const locked = await lockQuoteActor(tx, rfqId, access);
         const target = await tx.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId! }, orderBy: { versionNo: "desc" } });
-        const quoteBinding = bindOrdinaryQuote(target, {
-          intent: fd.get("intent"), expectedQuoteId: fd.get("expectedQuoteId"), expectedVersion: fd.get("expectedVersion"),
-        });
-        await recheckQuoteItems(tx, rfqId, rfq!.items);
+        const quoteBinding = bindOrdinaryQuote(target, requestTarget);
+        if (quoteBinding.intent === "RESUBMIT") await checkResubmission(tx, locked, target, quoteBinding);
+        const snapshot = (await tx.rFQ.findUnique({ where: { id: rfqId }, select: { items: { orderBy: { id: "asc" },
+          select: { id: true, quantity: true, seq: true, partNumberStr: true, productName: true, unit: true } } } }))!.items;
+        if (canonical(snapshot) !== canonical([...rfq!.items].sort((a,b) => a.id-b.id)))
+          throw new QuoteWriteConflict("RFQ_ITEMS_CHANGED", "询价明细已变化，请重新预览");
         await tx.bulkImportBatch.create({
           data: {
             token, kind: "QUOTE", actorId: actor.id, scopeId: actor.supplierId,
@@ -557,7 +562,7 @@ export async function POST(req: Request) {
             payload: {
               rows: prepared, warnings: mapped.warnings, quoteValidUntil, vuResolved,
               fileSha256, rfqId, supplierId: actor.supplierId, actorId: actor.id,
-              quoteBinding, quoteBindingVersion: 1,
+              quoteBinding, snapshot, contractVersion: 2, quoteBindingVersion: quoteBinding.intent === "RESUBMIT" ? 2 : 1,
             } as never,
           },
         });
@@ -581,24 +586,25 @@ export async function POST(req: Request) {
   if (mode === "confirm") {
     const token = String(fd.get("token") || "");
     const batch = await prisma.bulkImportBatch.findUnique({ where: { token } });
-    if (!batch || batch.kind !== "QUOTE" || batch.actorId !== actor.id || batch.status !== "PREVIEWED") {
-      return NextResponse.json({ error: "预览批次不存在或已确认" }, { status: 400 });
+    if (!batch || batch.kind !== "QUOTE" || batch.actorId !== actor.id) {
+      return NextResponse.json({ error: "预览批次不匹配，请重新预览" }, { status: 409 });
     }
     const payload = batch.payload as {
       rows: typeof prepared; quoteValidUntil?: string; vuResolved?: VuResolved;
-      quoteBinding?: OrdinaryQuoteBinding; quoteBindingVersion?: number;
+      snapshot?: unknown; contractVersion?: number; quoteBinding?: OrdinaryQuoteBinding; quoteBindingVersion?: number;
       fileSha256?: string; rfqId?: number; supplierId?: number | null; actorId?: number;
     };
     // FINAL-CLOSE 问题二：确认必须绑定"已预览的同一份文件 + 同一询价 + 同一供应商 + 同一操作人"。
     // 旧版批次 payload 无 fileSha256 等绑定信息时，缺项即拒绝要求重新预览，不再静默跳过校验。
     // 全部校验在 claim 批次、删除原报价明细、创建/更新报价之前完成；失败不改变任何既有数据。
     const REVIEW_REPREVIEW = "报价文件或预览版本已发生变化，请重新预览后再确认提交。";
-    const binding =
+    const binding = payload &&
       typeof payload.fileSha256 === "string" && /^[0-9a-f]{64}$/.test(payload.fileSha256) &&
       Number.isInteger(payload.rfqId) && (payload.rfqId as number) > 0 &&
       Number.isInteger(payload.supplierId) && (payload.supplierId as number) > 0 &&
       Number.isInteger(payload.actorId) && (payload.actorId as number) > 0;
-    if (!binding || payload.quoteBindingVersion !== 1 || !payload.quoteBinding) {
+    if (!binding || payload.contractVersion !== 2 || !payload.quoteBinding ||
+        payload.quoteBindingVersion !== (payload.quoteBinding.intent === "RESUBMIT" ? 2 : 1)) {
       return NextResponse.json({ error: REVIEW_REPREVIEW }, { status: 409 });
     }
     if (payload.fileSha256 !== fileSha256) {
@@ -666,15 +672,27 @@ export async function POST(req: Request) {
           throw new QuoteWriteConflict("RFQ_ITEMS_CHANGED", "询价明细已变更，请重新预览");
         }
         const latest = await tx.bulkImportBatch.findUnique({ where: { token } });
-        if (!latest || latest.id !== batch.id || latest.kind !== "QUOTE" || latest.status !== "PREVIEWED" ||
+        if (!latest || latest.id !== batch.id || latest.kind !== "QUOTE" ||
             latest.actorId !== actor.id || latest.scopeId !== actor.supplierId ||
-            JSON.stringify(latest.payload) !== JSON.stringify(batch.payload)) {
-          throw new BatchConcurrentConfirmError();
+            canonical(latest.payload) !== canonical(batch.payload)) throw new BatchConcurrentConfirmError();
+        const target = await tx.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId }, orderBy: { versionNo: "desc" } });
+        const binding = payload.quoteBinding!;
+        if (Object.values(requestTarget).some(v => v !== null) || binding.intent === "RESUBMIT" || (target?.versionNo ?? 1) > 1) {
+          if (canonical(bindOrdinaryQuote(target, requestTarget)) !== canonical(binding))
+            throw new QuoteWriteConflict("QUOTE_VERSION_CONFLICT", "确认目标与预览不一致，请重新预览");
         }
-        const existing = await tx.quote.findFirst({ where: { rfqId, supplierId: actor.supplierId! }, orderBy: { versionNo: "desc" } });
-        assertOrdinaryQuoteBinding(existing, payload.quoteBinding);
-        const requestTarget = { intent: fd.get("intent"), expectedQuoteId: fd.get("expectedQuoteId"), expectedVersion: fd.get("expectedVersion") };
-        if (Object.values(requestTarget).some(value => value !== null)) bindOrdinaryQuote(existing, requestTarget);
+        const submission = binding.intent === "RESUBMIT" ? await resubmissionResult(tx, rfqId, actor.supplierId, actor.id,
+          binding, { fileSha256, token, rows: valid, validUntil: vuConfirm }) : null;
+        if (latest.status === "CONFIRMED" && submission?.replay) return { quoteId: submission.replay.id };
+        if (latest.status !== "PREVIEWED" || submission?.replay)
+          throw new QuoteWriteConflict("QUOTE_BATCH_STALE", "批次已失效或已确认，请重新预览");
+        const snapshot = (await tx.rFQ.findUnique({ where: { id: rfqId }, select: { items: { orderBy: { id: "asc" },
+          select: { id: true, quantity: true, seq: true, partNumberStr: true, productName: true, unit: true } } } }))!.items;
+        if (canonical(snapshot) !== canonical(payload.snapshot) || canonical(prepared) !== canonical(payload.rows))
+          throw new QuoteWriteConflict("RFQ_ITEMS_CHANGED", "询价或报价明细已变化，请重新预览");
+        if (submission) await checkResubmission(tx, locked, target, binding);
+        else assertOrdinaryQuoteBinding(target, binding);
+        const existing = submission ? null : target;
         // 批次唯一确认与报价写入放进同一事务：claim 失败或后续写入失败均整体回滚。
         const claim = await tx.bulkImportBatch.updateMany({
           where: { id: batch.id, status: "PREVIEWED", actorId: actor.id, scopeId: actor.supplierId, kind: "QUOTE" }, data: { status: "CONFIRMED", confirmedAt: new Date() },
@@ -684,18 +702,14 @@ export async function POST(req: Request) {
         const quoteValidUntilDate = vuConfirm.status === "OK" ? new Date(vuConfirm.iso) : null;
         const quote = existing || await tx.quote.create({
           data: {
-            rfqId, supplierId: actor.supplierId!, status: "PENDING",
+            ...submission?.data, rfqId, supplierId: actor.supplierId!, status: "PENDING",
             businessAuthenticity: locked!.businessAuthenticity,
             validUntil: quoteValidUntilDate,
           },
         });
         if (existing) await tx.quoteItem.deleteMany({ where: { quoteId: quote.id } });
-        const currencies = new Set<string>();
-        let sum = 0;
         for (const p of valid) {
           const quantity = quantities.get(p.rfqItemId)!;
-          currencies.add(p.currency);
-          sum += p.unitPrice * quantity;
           await tx.quoteItem.create({
             data: {
               quoteId: quote.id, rfqItemId: p.rfqItemId, unitPrice: p.unitPrice,
@@ -705,13 +719,21 @@ export async function POST(req: Request) {
           });
         }
         const totalItems = await tx.rFQItem.count({ where: { rfqId } });
-        const complete = valid.length >= totalItems && currencies.size === 1 && sum > 0;
-        // 部分报价收口：totalAmount 记录已报价明细小计（币种一致且 sum>0）
-        const subtotal = currencies.size === 1 && sum > 0 ? Math.round(sum * 100) / 100 : null;
+        const pricedLines = valid.map((p) => ({
+          unitPrice: p.unitPrice,
+          quantity: quantities.get(p.rfqItemId)!,
+          currency: p.currency,
+        }));
+        const amountGroups = summarizeQuoteAmounts(pricedLines);
+        const quoteCurrency = singleQuoteCurrency(pricedLines);
+        const subtotal = quoteCurrency && amountGroups.length === 1 ? amountGroups[0].amount : null;
+        const complete = valid.length >= totalItems;
         const updated = await tx.quote.update({
           where: { id: quote.id },
           data: {
-            quotedCount: valid.length, totalAmount: subtotal,
+            quotedCount: valid.length,
+            totalAmount: subtotal,
+            ...(quoteCurrency ? { currency: quoteCurrency } : {}),
             validUntil: quoteValidUntilDate,
           },
         });

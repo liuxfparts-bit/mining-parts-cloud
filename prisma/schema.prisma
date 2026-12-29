@@ -458,7 +458,11 @@ model RFQ {
   invitations          RFQInvitation[]
   createdAt            DateTime             @default(now())
   updatedAt            DateTime             @updatedAt
-  expiresAt            DateTime? // 询价过期时间
+  expiresAt            DateTime? // 报价截止 UTC instant；历史行可能来源/时区未知
+  deadlineSource       String? // 新截止时间的服务端来源约定，例如 BUYER_FORM_EXPLICIT_V1
+  deadlineTimeZone     String? // IANA 录入时区
+  deadlineLocalValue   String? // 采购商录入的本地墙钟时间
+  deadlineRecordedAt   DateTime? // 服务端记录截止时间的数据库时刻
 
   @@index([businessAuthenticity, createdAt])
 }
@@ -483,7 +487,7 @@ model Quote {
   incoterm             String? // 贸易术语
   remarks              String? // remarks
   attachments          String? // JSON
-  totalAmount          Float? // 完整报价总额（仅当对所有 Item 都有有效报价时）
+  totalAmount          Float? // 单一币种已报价行小计；混币或无可汇总行时为 null，不跨币种相加
   quotedCount          Int                  @default(0) // 已报价项数
   // R04-D05：报价有效期。历史报价为空表示未知，不自动补造日期。
   validUntil           DateTime?

@@ -1,0 +1,13 @@
+path,change,reason,old_sha256,new_sha256
+".github/workflows/ci.yml","M","FIX02 恢复 RFQ/P2-1D/TAP/构建/smoke 步骤并调用 v2 门禁与外置批准证据。","6adb2d2220db49b9987137b52c624c54b4101e3d728fd74c9cd627b45a081797","d6d391114dd5ff168bbba1d2fef1f269991035d1f497771ec1aebc7573b57f0b"
+"ci/db-bootstrap/release_gate_v1.py","M","FIX02 增加真实文件全集/reparse/.env/大小写碰撞、外置清单、累计 Git diff、blob 原字节和统一 HOLD 2。","63d45a5e176f312dd3475f77aa367c272d3c7ad0aaa79521bd4df55099f47b7d","d6f000fe2aeef3e31a8c7419ff846014745ede65b7a0ae02ea6b29effa75e597"
+"ci/release-gate/inputs/release-gate-v1.sha256","A","FIX01 544 行清单自身在 FIX02 转为版本化普通输入；字节未变，FIX01 时其摘要仅外置登记。","NONE","c11fa4ab88e0bdae90c4c92cd4e5116bcf08cb77c24b36b8a7a6b443fe256e27"
+"scripts/ci/p2-1d-compat.ts","A","保留原 P2-1D 文件和全部断言，新增版本化 C4 依赖/会话/REAL 夹具兼容 runner。","NONE","f97cc5b7a3a6739df9b7ce36311bc5d4005f20f452c474ce76a01540ac07af14"
+"ci/db-bootstrap/fix02-rfq-runtime-hook.cjs","A","TAP 旧 VM 运行器的独立内存兼容钩子；不改原测试文件，不弱化剩余业务语义差异。","NONE","f53361ed225ee1119baf81f448cea7baa495e12f185cafdf1b3f653d83552d4b"
+"ci/release-gate/release-gate-v2.json","A","FIX02 显式版本化门禁配置、529 基线、累计/增量清单和运行目录白名单。","NONE","4cc3849e20fb949173600dfeae9b1fe3ff0e06fa831ee04b82ca9aaaa3d7ba15"
+"ci/release-gate/inputs/fix02-cumulative-529-to-final.name-status.tsv","A","从真实 391fb648 Git 树计算的 529 至最终候选累计全名状态清单。","NONE","6f4995f2bfece8f905f9fa86a86150e786d544aa7ff7002fa9fb9ae5b3780d92"
+"ci/release-gate/inputs/fix02-incremental-538-to-fix01.name-status.tsv","A","538 冻结清单至 FIX01 实际文件集合的增量全名状态清单。","NONE","be35f1db77785cf02202e2f144b9b72cc03c882d58ac8abc916ddc994ff70f11"
+"ci/release-gate/inputs/fix02-incremental-fix01-to-fix02.name-status.tsv","A","FIX01 实际文件集合至 FIX02 的增量全名状态清单。","NONE","c74afbbd74da5c41ecd198e9325ca46ec8b3e3a536eaf5d0c6eb97804ff8d91d"
+"ci/release-gate/inputs/fix02-change-whitelist.csv","A","FIX02 增量白名单；CSV 自身摘要由候选外批准证据和交付哈希登记。","NONE","GENERATED_EXTERNAL_DIGEST"
+"ci/release-gate/inputs/fix02-approval.json","A","FIX02 候选内批准绑定输入；批准文件生成晚于白名单，其摘要由最终清单和交付证据登记。","NONE","GENERATED_EXTERNAL_DIGEST"
+"ci/release-gate/inputs/release-gate-v2.sha256","A","FIX02 受控文件清单；按清单规范不列自身，独立摘要写入候选外批准/交付证据。","NONE","GENERATED_EXTERNAL_DIGEST"

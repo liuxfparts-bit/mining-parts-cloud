@@ -22,25 +22,35 @@ export default function RfqItemsBoard({
   rfqStatus,
   shareUrl,
   shareNote,
+  terminalMode = false,
 }: {
   items: ComparisonItem[];
   quotes: ComparisonQuote[];
   rfqStatus: string;
   shareUrl: string | null;
   shareNote: string | null;
+  terminalMode?: boolean;
 }) {
-  quotes = useMemo(() => ["COLLECTING", "QUOTED"].includes(rfqStatus) ? latestQuoteVersions(quotes) : [], [quotes, rfqStatus]);
-  const pending = pendingItemCount(items, quotes);
-  const legacy = legacyWholeQuoteCount(quotes);
-  const withdrawn = quotes.filter(
+  const quoteOpen = ["COLLECTING", "QUOTED"].includes(rfqStatus);
+  quotes = useMemo(() => {
+    const latest = latestQuoteVersions(quotes);
+    if (terminalMode) {
+      return latest.filter((q) => q.businessAuthenticity === "REAL" && q.status === "ACCEPTED");
+    }
+    return quoteOpen ? latest : [];
+  }, [quotes, quoteOpen, terminalMode]);
+  const pending = pendingItemCount(items, quotes, terminalMode ? { acceptedOnly: true } : undefined);
+  const covered = items.length - pending;
+  const legacy = terminalMode ? 0 : legacyWholeQuoteCount(quotes);
+  const withdrawn = terminalMode ? 0 : quotes.filter(
     (q) => q.status === "WITHDRAWN" && q.items.some((qi) => qi.unitPrice != null)
   ).length;
-  const rejected = quotes.filter(
+  const rejected = terminalMode ? 0 : quotes.filter(
     (q) => q.status === "REJECTED" && q.items.some((qi) => qi.unitPrice != null)
   ).length;
-  const canInvite = rfqStatus === "COLLECTING" || rfqStatus === "QUOTED" || rfqStatus === "SELECTED";
+  const canInvite = quoteOpen;
   const hasAnyItemQuote = quotes.some(
-    (q) => isActiveQuote(q) && q.items.some((qi) => qi.unitPrice != null)
+    (q) => (terminalMode ? q.status === "ACCEPTED" : isActiveQuote(q)) && q.items.some((qi) => qi.unitPrice != null)
   );
 
   const [filter, setFilter] = useState<Filter>("ALL");
@@ -50,8 +60,8 @@ export default function RfqItemsBoard({
 
   const rows = useMemo(() => items.map((item) => ({
     item,
-    summary: buildItemQuoteSummary(item, quotes),
-  })), [items, quotes]);
+    summary: buildItemQuoteSummary(item, quotes, terminalMode ? { acceptedOnly: true } : undefined),
+  })), [items, quotes, terminalMode]);
 
   const filtered = useMemo(() => rows.filter(({ item, summary }) => {
     if (filter === "PENDING" && summary.totalRows !== 0) return false;
@@ -104,7 +114,9 @@ export default function RfqItemsBoard({
       <div className="mb-1 flex flex-wrap items-center gap-2">
         <h2 className="font-bold">采购明细与比价看板</h2>
         <span className="rounded bg-gray-100 px-2 py-0.5 text-[11px] text-gray-600">
-          共 {items.length} 项 · 待报价 {pending} 项
+          {terminalMode
+            ? `共 ${items.length} 项 · 已有选定报价 ${covered} 项 · 未覆盖 ${pending} 项`
+            : `共 ${items.length} 项 · 待报价 ${pending} 项`}
         </span>
       </div>
       <p className="mb-1 text-xs leading-5 text-gray-500">
@@ -123,33 +135,42 @@ export default function RfqItemsBoard({
       )}
 
       {!hasAnyItemQuote && items.length > 0 && (
-        <div className="mb-3 rounded-lg border border-gray-200 bg-white px-3 py-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-medium text-gray-700">待报价 / 暂无供应商报价</p>
-              <p className="mt-0.5 text-[11px] text-gray-400">
-                采购明细已完整展示；供应商报价提交后，会按具体 Item 自动挂载，不会整单复制到每一条。
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {canInvite ? (
-                <a href="#rfq-invitations" className="rounded border border-blue-600 bg-white px-3 py-1.5 text-xs text-blue-600 hover:bg-blue-50">
-                  去邀请供应商
-                </a>
-              ) : (
-                <span className="text-[11px] text-gray-400">当前询价已结束，不能再邀请供应商</span>
-              )}
-              {shareUrl && <RfqCopyLinkButton url={shareUrl} />}
-            </div>
-          </div>
-          {shareUrl ? (
-            <p className="mt-2 text-[10px] leading-4 text-gray-400">{shareNote}</p>
-          ) : (
-            <p className="mt-2 text-[10px] leading-4 text-gray-400">
-              当前询价未开放安全的供应商可访问链接（私有或非真实询价），因此不提供复制入口。
+        terminalMode ? (
+          <div className="mb-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-3">
+            <p className="text-sm font-medium text-gray-700">询价已结束，当前没有可展示的选定报价明细</p>
+            <p className="mt-0.5 text-[11px] text-gray-400">
+              未覆盖明细仅表示没有选定报价；不会再显示为继续待报价，也不提供邀请或继续报价入口。
             </p>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="mb-3 rounded-lg border border-gray-200 bg-white px-3 py-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-medium text-gray-700">待报价 / 暂无供应商报价</p>
+                <p className="mt-0.5 text-[11px] text-gray-400">
+                  采购明细已完整展示；供应商报价提交后，会按具体 Item 自动挂载，不会整单复制到每一条。
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {canInvite ? (
+                  <a href="#rfq-invitations" className="rounded border border-blue-600 bg-white px-3 py-1.5 text-xs text-blue-600 hover:bg-blue-50">
+                    去邀请供应商
+                  </a>
+                ) : (
+                  <span className="text-[11px] text-gray-400">当前询价已结束，不能再邀请供应商</span>
+                )}
+                {shareUrl && <RfqCopyLinkButton url={shareUrl} />}
+              </div>
+            </div>
+            {shareUrl ? (
+              <p className="mt-2 text-[10px] leading-4 text-gray-400">{shareNote}</p>
+            ) : (
+              <p className="mt-2 text-[10px] leading-4 text-gray-400">
+                当前询价未开放安全的供应商可访问链接（私有或非真实询价），因此不提供复制入口。
+              </p>
+            )}
+          </div>
+        )
       )}
 
       {items.length === 0 ? (
@@ -166,7 +187,11 @@ export default function RfqItemsBoard({
                   onClick={() => { setFilter(f); setPage(1); }}
                   className={`rounded px-2 py-1 ${filter === f ? "bg-blue-600 text-white" : "text-gray-600"}`}
                 >
-                  {f === "ALL" ? `全部 ${items.length}` : f === "PENDING" ? `待报价 ${pending}` : `已报价 ${items.length - pending}`}
+                  {f === "ALL"
+                    ? `全部 ${items.length}`
+                    : f === "PENDING"
+                      ? terminalMode ? `未覆盖 ${pending}` : `待报价 ${pending}`
+                      : terminalMode ? `已有选定报价 ${covered}` : `已报价 ${covered}`}
                 </button>
               ))}
             </div>
@@ -217,7 +242,9 @@ export default function RfqItemsBoard({
                         <td className="p-2">{item.quantity} {item.unit}</td>
                         <td className="p-2">
                           <span className={summary.totalRows > 0 ? "text-green-700" : "text-gray-500"}>
-                            {summary.totalRows > 0 ? `已报价 · ${summary.supplierCount} 家` : "待报价"}
+                            {summary.totalRows > 0
+                              ? terminalMode ? `已选定 · ${summary.supplierCount} 家` : `已报价 · ${summary.supplierCount} 家`
+                              : terminalMode ? "未覆盖" : "待报价"}
                           </span>
                         </td>
                         <td className="p-2">
@@ -236,12 +263,16 @@ export default function RfqItemsBoard({
                             {item.description && <p className="mb-2 break-words text-[11px] text-gray-500">说明：{item.description}</p>}
                             {summary.totalRows === 0 ? (
                               <p className="text-xs text-gray-500">
-                                {hasAnyItemQuote ? "本明细尚未收到有效报价，其他明细的报价不会复制到这里。" : "采购明细已展示，邀请供应商后报价会按本明细自动挂载。"}
+                                {terminalMode
+                                  ? "本明细未出现在选定报价中；不会被表述为仍可继续报价。"
+                                  : hasAnyItemQuote
+                                    ? "本明细尚未收到有效报价，其他明细的报价不会复制到这里。"
+                                    : "采购明细已展示，邀请供应商后报价会按本明细自动挂载。"}
                               </p>
                             ) : (
                               <>
                                 <p className="mb-2 text-xs text-gray-600">
-                                  已收到 {summary.supplierCount} 家有效报价 · 最低价供应商分项金额：{amountsByCurrency(summary.groups)}
+                                  {terminalMode ? "选定报价供应商" : "已收到"} {summary.supplierCount} 家{terminalMode ? "" : "有效报价"} · 分项金额：{amountsByCurrency(summary.groups)}
                                   {summary.shortestLeadTime && ` · 最短交期：${summary.shortestLeadTime.days} 天（${summary.shortestLeadTime.supplierName}）`}
                                 </p>
                                 <RfqItemQuoteList groups={summary.groups} />
@@ -258,7 +289,9 @@ export default function RfqItemsBoard({
           </div>
 
           <div className="flex items-center justify-between gap-2 text-xs text-gray-500">
-            <span>明细 {items.length} 项 · 待报价 {pending} 项。报价操作在供应商端提交，采购商端不代填。</span>
+            <span>{terminalMode
+              ? `明细 ${items.length} 项 · 未覆盖 ${pending} 项。终态页面不开放继续报价。`
+              : `明细 ${items.length} 项 · 待报价 ${pending} 项。报价操作在供应商端提交，采购商端不代填。`}</span>
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setPage((p) => Math.max(1, p - 1))}

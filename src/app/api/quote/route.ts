@@ -4,10 +4,11 @@ import { prisma } from "@/lib/prisma";
 import { markInvitationQuoted, markSupplierInvitationsQuoted } from "@/lib/rfq-invitation";
 import { canTransitionRfq } from "@/lib/rfq-lifecycle";
 import { writeBusinessEvent } from "@/lib/analytics";
-import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict, quoteLockTimeout, assertQuoteEditable, bindOrdinaryQuote, assertOrdinaryQuoteBinding } from "@/lib/quote-write";
+import { resolveQuoteAccess, lockQuoteActor, recheckQuoteItems, QuoteWriteConflict, quoteLockTimeout,
+  checkResubmission, resubmissionResult, bindOrdinaryQuote, assertOrdinaryQuoteBinding } from "@/lib/quote-write";
 import { splitStoredUploadUrls, uploadPrincipal, uploadUrlsBelongToPrincipal } from "@/lib/upload-policy";
-import { quoteEditBlock } from "@/lib/quote-lifecycle";
 import { evaluateSupplierQuoteQualification, QuoteQualificationError } from "@/lib/quote-qualification";
+import { summarizeQuoteAmounts, singleQuoteCurrency } from "@/lib/quote-amounts";
 
 export async function POST(req: NextRequest) {
   // ===== 1. Canonical supplier write authorization =====
@@ -83,22 +84,21 @@ export async function POST(req: NextRequest) {
     orderBy: { versionNo: "desc" },
     select: { id: true, versionNo: true, attachments: true, status: true },
   });
-  let binding;
+  let binding: ReturnType<typeof bindOrdinaryQuote>;
   try {
     binding = bindOrdinaryQuote(previousQuote, {
       intent: formData.get("intent"), expectedQuoteId: formData.get("expectedQuoteId"),
-      expectedVersion: formData.get("expectedVersion"),
+      expectedVersion: formData.get("expectedVersion"), requestId: formData.get("requestId"),
     });
   } catch (error) {
     if (error instanceof QuoteWriteConflict) return NextResponse.json({ code: error.code, error: error.message }, { status: error.httpStatus });
     throw error;
   }
-  const blocked = quoteEditBlock(previousQuote);
-  if (blocked) return NextResponse.json(blocked, { status: 409 });
+  const resubmit = binding.intent === "RESUBMIT";
   const priorAttachmentValue = previousQuote?.attachments ?? null;
   const previousAttachments = splitStoredUploadUrls(priorAttachmentValue);
   const attachmentPrincipal = uploadPrincipal("SUPPLIER", supplierId);
-  if (!uploadUrlsBelongToPrincipal(attachments, "quote-attachment", attachmentPrincipal, previousAttachments)) {
+  if (!uploadUrlsBelongToPrincipal(attachments, "quote-attachment", attachmentPrincipal, resubmit ? [] : previousAttachments)) {
     return NextResponse.json({ error: "报价附件不属于当前供应商或上传用途无效" }, { status: 400 });
   }
 
@@ -134,14 +134,28 @@ export async function POST(req: NextRequest) {
       // The RFQ row lock serializes competing submissions; the migration's
       // version/partial unique constraints are the independent database backstop.
       const existing = await tx.quote.findFirst({ where: { rfqId, supplierId }, orderBy: { versionNo: "desc" } });
-      assertOrdinaryQuoteBinding(existing, binding);
-      if ((existing?.attachments ?? null) !== priorAttachmentValue) {
+      const submission = resubmit ? await resubmissionResult(tx, rfqId, supplierId, uid, binding, {
+        items: items.map(it => ({ rfqItemId: it.rfqItemId, quantity: qtyMap.get(it.rfqItemId), unitPrice: it.unitPrice, currency: it.currency,
+          quality: it.quality || null, leadTime: it.leadTime || null, remarks: it.remarks || null })).sort((a,b) => a.rfqItemId-b.rfqItemId),
+        attachments: [...attachments].sort(), validUntil, invitationToken,
+      }) : null;
+      if (submission?.replay) return { updated: submission.replay, created: false };
+      if (resubmit) {
+        await checkResubmission(tx, lockedRfq, existing, binding);
+        if (attachments.length) {
+          const history = await tx.quote.findMany({ where: { rfqId, supplierId }, select: { attachments: true } });
+          const used = new Set(history.flatMap(q => splitStoredUploadUrls(q.attachments)));
+          if (attachments.some(url => used.has(url))) throw new QuoteWriteConflict("QUOTE_ATTACHMENT_REUSED", "重新报价请重新上传附件");
+        }
+      } else assertOrdinaryQuoteBinding(existing, binding);
+      if (!resubmit && (existing?.attachments ?? null) !== priorAttachmentValue) {
         throw new QuoteWriteConflict("QUOTE_ATTACHMENT_CHANGED", "原报价附件已变更，请刷新后再提交");
       }
       const quote =
-        existing ||
+        (!resubmit && existing) ||
         (await tx.quote.create({
           data: {
+            ...submission?.data,
             rfqId,
             supplierId,
             status: "PENDING",
@@ -152,18 +166,14 @@ export async function POST(req: NextRequest) {
           },
         }));
 
-      if (existing) {
+      if (!resubmit && existing) {
         await tx.quoteItem.deleteMany({ where: { quoteId: quote.id } });
       }
 
       // 逐项报价
-      let sum = 0;
-      const currencies = new Set<string>();
       for (const it of items) {
         const qty = qtyMap.get(it.rfqItemId)!;
         const currency = it.currency;
-        currencies.add(currency);
-        sum += it.unitPrice * qty;
         await tx.quoteItem.create({
           data: {
             quoteId: quote.id,
@@ -178,17 +188,22 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      // quotedCount / totalAmount：全部 Item 有报价且币种一致才给总价，否则 null
-      const totalItems = await tx.rFQItem.count({ where: { rfqId } });
-      const allQuoted = items.length >= totalItems;
-      const totalAmount =
-        allQuoted && currencies.size === 1 && sum > 0 ? sum : null;
+      // 单一币种时 totalAmount 是“已报价行小计”（允许部分报价）；混币不跨币种相加。
+      const pricedLines = items.map((it) => ({
+        unitPrice: it.unitPrice,
+        quantity: qtyMap.get(it.rfqItemId)!,
+        currency: it.currency,
+      }));
+      const amountGroups = summarizeQuoteAmounts(pricedLines);
+      const quoteCurrency = singleQuoteCurrency(pricedLines);
+      const totalAmount = quoteCurrency && amountGroups.length === 1 ? amountGroups[0].amount : null;
 
       const updated = await tx.quote.update({
         where: { id: quote.id },
         data: {
           quotedCount: items.length,
           totalAmount,
+          ...(quoteCurrency ? { currency: quoteCurrency } : {}),
           validUntil,
           attachments: attachments.length ? JSON.stringify(attachments) : null,
           unitPrice: null, // 旧总报价字段置空，统一走分项
@@ -206,7 +221,7 @@ export async function POST(req: NextRequest) {
       }
       // R04 / WP3：经询价大厅等无 token 入口提交时同样回写邀请状态；不虚构历史查看时间。
       const invitationUpdates = await markSupplierInvitationsQuoted(rfqId, supplierId, tx);
-      return { updated, created: !existing, invitationUpdates };
+      return { updated, created: resubmit || !existing, invitationUpdates };
     });
 
     if (result.created) {

@@ -1,3 +1,4 @@
+import { mayOfferResubmission } from "@/lib/quote-write";
 import { Suspense } from "react";
 import QuoteForm from "@/components/QuoteForm";
 import { prisma } from "@/lib/db";
@@ -17,7 +18,7 @@ export default async function QuotePage({
   searchParams,
 }: {
   params: { id: string };
-  searchParams: { inv?: string };
+  searchParams: { resubmit?: string; inv?: string };
 }) {
   const id = parseInt(params.id);
   if (isNaN(id)) notFound();
@@ -80,6 +81,7 @@ export default async function QuotePage({
       userID: true,
       companyID: true,
       matchedSuppliers: true,
+      expiresAt: true,
       deliveryLocation: true,
       incoterm: true,
       items: {
@@ -104,6 +106,7 @@ export default async function QuotePage({
         select: {
           id: true,
           status: true,
+          versionNo: true, businessAuthenticity: true,
           quotedCount: true,
           attachments: true,
           items: {
@@ -137,7 +140,11 @@ export default async function QuotePage({
   });
   const isPublicRfq = rfq.visibility === "PUBLIC";
   const qualification = await evaluateSupplierQuoteQualification({ supplierId: user.supplierId, rfq });
-  const blocked = quoteEditBlock(rfq.quotes[0]);
+  const target = rfq.quotes[0] ?? null;
+  const offer = qualification.ok && await mayOfferResubmission(rfq, target, user.supplierId);
+  const resubmit = offer && searchParams.resubmit === String(target!.id);
+  const blocked = searchParams.resubmit && !resubmit
+    ? { error: "重新报价目标或资格已变化，请刷新" } : resubmit ? null : quoteEditBlock(target);
   const templateHref = `/api/bulk/quotes?rfqId=${rfq.id}`;
   if (isPublicRfq && g1Errors.length > 0 && !qualification.ok && qualification.code === "SUPPLIER_NOT_PUBLICLY_QUALIFIED") {
     return (
@@ -174,6 +181,7 @@ export default async function QuotePage({
     <div className="container py-[42px]">
       <p>{!qualification.ok ? qualification.error : blocked?.error}</p>
       <a href={templateHref} className="text-blue-600 underline">下载报价 Excel 模板（仅供参考）</a>
+      {offer && !resubmit && <a className="text-blue-600 underline" href={`/rfq/${rfq.id}/quote?resubmit=${target!.id}`}>重新报价</a>}
       {existing && <a href={`/supplier/quotes/${existing.id}`} className="ml-3 text-blue-600 underline">查看历史报价与附件</a>}
     </div>
   );
@@ -196,7 +204,7 @@ export default async function QuotePage({
         <h1 className="text-3xl font-bold mb-2">提交报价</h1>
         <p className="text-muted mb-6">
           询价单 {rfq.rfqNo ? `#${rfq.rfqNo}` : `#${rfq.id}`}: {rfq.title}
-          {existing ? "（修改已有报价）" : ""}
+          {resubmit ? "（重新报价，请重新填写）" : existing ? "（修改已有报价）" : ""}
         </p>
 
         {/* RFQ 摘要 */}
@@ -220,9 +228,9 @@ export default async function QuotePage({
         </div>
 
         <a href={templateHref} className="text-blue-600 underline">下载报价 Excel 模板</a>
-        <a href={`/supplier/quotes/bulk?rfqId=${rfq.id}`} className="ml-3 text-blue-600 underline">报价 Excel 批量导入（含有效期）</a>
+        <a href={`/supplier/quotes/bulk?rfqId=${rfq.id}${resubmit ? "&resubmit=" + target!.id : ""}`} className="ml-3 text-blue-600 underline">报价 Excel 批量导入（含有效期）</a>
         <Suspense>
-          <QuoteForm rfqId={rfq.id} supplierId={user.supplierId} items={rfq.items} existing={existing} invitationToken={invitationToken} />
+          <QuoteForm rfqId={rfq.id} supplierId={user.supplierId} items={rfq.items} key={`${target?.id ?? 0}-${resubmit}`} resubmitTarget={resubmit ? target! : undefined} existing={resubmit ? null : existing} invitationToken={invitationToken} />
         </Suspense>
       </div>
     </div>

@@ -1,0 +1,95 @@
+{
+  "approval_id": "KPY-RELEASE-GATE-FIX-02-OWNER-TASK-20261228",
+  "source": "Owner-issued task KPY-RELEASE-GATE-FIX-02 in current implementation session; no Git commit approval is implied.",
+  "common_baseline_commit": "391fb64811cff6b96fc6fc1e37718f43ae884c99",
+  "approved_source_commit": null,
+  "release_gate_profile": "KPY-RELEASE-GATE-FIX-02-v2",
+  "profile_sha256": "4cc3849e20fb949173600dfeae9b1fe3ff0e06fa831ee04b82ca9aaaa3d7ba15",
+  "generated_at": "2026-12-28T13:36:45.092Z",
+  "inputs": {
+    "frozen_538_manifest": {
+      "path": "ci/release-gate/inputs/c4-fix02-538.sha256",
+      "sha256": "60c9feee58ffc03055f6e1898f83082fc306ee130347495ee2f4043f23fbbca5"
+    },
+    "fix01_544_manifest": {
+      "path": "ci/release-gate/inputs/release-gate-v1.sha256",
+      "sha256": "c11fa4ab88e0bdae90c4c92cd4e5116bcf08cb77c24b36b8a7a6b443fe256e27"
+    },
+    "fix01_change_whitelist": {
+      "path": "ci/release-gate/inputs/change-whitelist.csv",
+      "sha256": "c320d6471d99b5fcb6adbfeea8ad7ce2f517194f57b45e4da56bff095681f574"
+    },
+    "fix02_change_whitelist": {
+      "path": "ci/release-gate/inputs/fix02-change-whitelist.csv",
+      "sha256": "d67533edd595fa59e445d6f7caa22cd0b1902ac6d681d501925c5eb85d974050"
+    },
+    "cumulative_name_status": {
+      "path": "ci/release-gate/inputs/fix02-cumulative-529-to-final.name-status.tsv",
+      "sha256": "6f4995f2bfece8f905f9fa86a86150e786d544aa7ff7002fa9fb9ae5b3780d92"
+    },
+    "incremental_538_fix01": {
+      "path": "ci/release-gate/inputs/fix02-incremental-538-to-fix01.name-status.tsv",
+      "sha256": "be35f1db77785cf02202e2f144b9b72cc03c882d58ac8abc916ddc994ff70f11"
+    },
+    "incremental_fix01_fix02": {
+      "path": "ci/release-gate/inputs/fix02-incremental-fix01-to-fix02.name-status.tsv",
+      "sha256": "c74afbbd74da5c41ecd198e9325ca46ec8b3e3a536eaf5d0c6eb97804ff8d91d"
+    },
+    "migration_manifest": {
+      "path": "ci/release-gate/inputs/c4-fix02-migrations.sha256",
+      "sha256": "c637c4a4a8a0cfa482aebe5d503d7ef99113566423195167c50dca7992d10e67"
+    },
+    "guarded_supplement_source": {
+      "path": "prisma/stage-b-init/00-inherited-baseline-stage-b.sql.txt",
+      "sha256": "2a94b0f18da9919fa2262202be46b7ce4da72228230ad77c91c1cd96d8390216"
+    },
+    "guarded_supplement": {
+      "path": "ci/db-bootstrap/supplement.sql",
+      "sha256": "5af42cb19814e2e9d994dad430a8d618b02cc0280f75139542d6040a14416b06"
+    },
+    "original_p2_test": {
+      "path": "scripts/test-p2-1d-rfq-supplier-access.ts",
+      "sha256": "c31b147cd6165db29a06ccc79f82ada13d49d3cb0eb21b3e45510c007fb9e6dd"
+    },
+    "p2_compat_runner": {
+      "path": "scripts/ci/p2-1d-compat.ts",
+      "sha256": "f97cc5b7a3a6739df9b7ce36311bc5d4005f20f452c474ce76a01540ac07af14"
+    },
+    "tap_compat_hook": {
+      "path": "ci/db-bootstrap/fix02-rfq-runtime-hook.cjs",
+      "sha256": "f53361ed225ee1119baf81f448cea7baa495e12f185cafdf1b3f653d83552d4b"
+    },
+    "release_gate_script": {
+      "path": "ci/db-bootstrap/release_gate_v1.py",
+      "sha256": "d6f000fe2aeef3e31a8c7419ff846014745ede65b7a0ae02ea6b29effa75e597"
+    },
+    "ci_workflow": {
+      "path": ".github/workflows/ci.yml",
+      "sha256": "d6d391114dd5ff168bbba1d2fef1f269991035d1f497771ec1aebc7573b57f0b"
+    }
+  },
+  "counts": {
+    "baseline529": 529,
+    "frozen538": 538,
+    "fix01Listed544": 544,
+    "fix01Actual545": 545,
+    "fix02Internal": 553,
+    "fix02ActualIncludingExternalManifest": 554,
+    "cumulative": {
+      "A": 25,
+      "M": 42,
+      "D": 0
+    },
+    "incremental538Fix01": {
+      "A": 7,
+      "M": 9,
+      "D": 0
+    },
+    "incrementalFix01Fix02": {
+      "A": 9,
+      "M": 2,
+      "D": 0
+    }
+  },
+  "formal_git_ci": "HOLD until an approved source commit, complete Git objects, clean approved tree and protected CI inputs exist. This file does not authorize a Git commit, push, merge or deploy."
+}

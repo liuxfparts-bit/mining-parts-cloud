@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { findSessionUser } from "@/lib/session-user";
 import { redirect } from "next/navigation";
 import { getCompanyUserIds } from "@/lib/buyer-company";
 import Pagination from "@/components/Pagination";
@@ -24,7 +25,7 @@ function contextualAction(id: number, status: string, quotes: number) {
 export default async function BuyerRfqs({ searchParams }: { searchParams: { q?: string; status?: string; page?: string; pageSize?: string } }) {
   const session = await auth();
   if (!session) redirect("/login");
-  const user = await prisma.user.findUnique({ where: { email: String((session.user as any).email).toLowerCase() }, select: { id: true, buyerCompanyId: true } });
+  const user = await findSessionUser(session, { id: true, buyerCompanyId: true });
   if (!user) redirect("/login");
 
   const companyUserIds = await getCompanyUserIds(user.id);

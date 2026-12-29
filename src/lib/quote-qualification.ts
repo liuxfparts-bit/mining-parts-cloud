@@ -2,6 +2,7 @@ import type { PrismaClient, Prisma } from "@prisma/client";
 import { canSupplierOperateRfq } from "@/lib/rfq-operating";
 import { supplierG1Errors } from "@/lib/public-qualification";
 import { supplierWritePolicyAllowsStatus } from "@/lib/supplier-write-access";
+import { evaluateRfqQuoteDeadline, type RfqDeadlineFields } from "@/lib/rfq-deadline";
 
 /**
  * ============================================================
@@ -22,7 +23,7 @@ import { supplierWritePolicyAllowsStatus } from "@/lib/supplier-write-access";
  * 参数 db 允许传入事务客户端（tx），用于确认阶段在行锁内以当前状态重新判断。
  * ============================================================
  */
-export type RfqQualificationShape = {
+export type RfqQualificationShape = RfqDeadlineFields & {
   id: number;
   visibility: unknown;
   matchedSuppliers?: unknown;
@@ -84,6 +85,18 @@ export async function evaluateSupplierQuoteQualification(params: {
   // 2) 询价状态（沿用既有规则）
   if (!["COLLECTING", "QUOTED"].includes(rfq.status)) {
     return { ok: false, status: 400, code: "RFQ_CLOSED", error: "该询价已关闭，无法报价" };
+  }
+
+  const deadline = evaluateRfqQuoteDeadline(rfq, new Date());
+  if (!deadline.ok) {
+    return {
+      ok: false,
+      status: 400,
+      code: deadline.code,
+      error: deadline.code === "DENY_AT_OR_AFTER_DEADLINE"
+        ? "报价已截止；截止时刻及之后不能首次报价或重新报价"
+        : "该询价截止时间来源或时区不明确，不能在线写入报价",
+    };
   }
 
   // 3) BUSINESS 写授权中的供应商状态门禁（复用既有规则语义）

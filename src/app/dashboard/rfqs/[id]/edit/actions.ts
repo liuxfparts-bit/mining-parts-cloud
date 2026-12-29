@@ -129,6 +129,7 @@ export async function updateMyRfq(
   try {
     await prisma.$transaction(
       async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "RFQ" WHERE "id" = ${rfqId} FOR UPDATE`;
         const rfq = await tx.rFQ.findUnique({
           where: { id: rfqId },
           select: { id: true, status: true, userID: true, companyID: true },
