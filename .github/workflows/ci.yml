@@ -60,15 +60,37 @@ jobs:
       - name: Preflight formal approval, Git ancestry and manifest before PostgreSQL
         shell: pwsh
         run: |
-          # Only detach the documented default on GitHub-hosted Windows runners.
-          # Never clear other database variables. Unknown locations still fail closed.
-          if (Test-Path Env:PGDATA) {
-            if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:PGDATA -ne 'C:\PostgreSQL\17\data') {
+          # Detach only the exact machine defaults documented in the hosted Windows image.
+          # Source: actions/runner-images win25-vs2026/20261213.340 Install-PostgreSQL.ps1
+          # Report names only, never values. Unknown defaults or other DB variables fail closed.
+          $ambientNames = @('DATABASE_URL','DIRECT_URL','PGSERVICE','PGHOST','PGPASSWORD','PGDATA','PGPORT')
+          $ambientBefore = @($ambientNames | Where-Object { Test-Path -LiteralPath "Env:$_" })
+          Write-Host ("Ambient database variable names before isolation: " + ($ambientBefore -join ','))
+          $hasPgData = $ambientBefore -contains 'PGDATA'
+          $hasPgPassword = $ambientBefore -contains 'PGPASSWORD'
+          if ($hasPgData -or $hasPgPassword) {
+            if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+              throw 'HOLD: unexpected database defaults outside GitHub-hosted Windows'
+            }
+            if ($hasPgData -and $env:PGDATA -ne 'C:\PostgreSQL\17\data') {
               throw 'HOLD: unexpected ambient PGDATA (not the documented hosted runner default)'
             }
-            Remove-Item -LiteralPath Env:PGDATA -ErrorAction Stop
-            Write-Host 'Detached documented hosted runner PGDATA from this step process only.'
+            if ($hasPgPassword) {
+              $hasher = [Security.Cryptography.SHA256]::Create()
+              try {
+                $observedDigest = [BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($env:PGPASSWORD))).Replace('-', '').ToLowerInvariant()
+              } finally { $hasher.Dispose() }
+              if ($observedDigest -cne '4813494d137e1631bba301d5acab6e7bb7aa74ce1185d456565ef51d737677b2') {
+                throw 'HOLD: unexpected ambient PGPASSWORD (not the documented public image fixture)'
+              }
+            }
+            if ($hasPgData) { Remove-Item -LiteralPath Env:PGDATA -ErrorAction Stop }
+            if ($hasPgPassword) { Remove-Item -LiteralPath Env:PGPASSWORD -ErrorAction Stop }
+            Write-Host 'Detached only verified hosted runner defaults from this step process.'
           }
+          $ambientAfter = @($ambientNames | Where-Object { Test-Path -LiteralPath "Env:$_" })
+          Write-Host ("Ambient database variable names after isolation: " + ($ambientAfter -join ','))
+          # The unchanged release gate below still rejects every remaining database variable.
           python -BSuX utf8 ci/db-bootstrap/release_gate_v1.py --profile "$env:GITHUB_WORKSPACE/ci/release-gate/release-gate-contract01-v1.json" --approval-evidence "$env:KPY_CONTRACT01_ENVELOPE_PATH" --mode git-ci --static-only
 
       - name: Setup Node.js
@@ -99,26 +121,70 @@ jobs:
 
       - name: Release gate isolation, rollback and replay refusal tests
         run: |
-          # Only detach the documented default on GitHub-hosted Windows runners.
-          # Never clear other database variables. Unknown locations still fail closed.
-          if (Test-Path Env:PGDATA) {
-            if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:PGDATA -ne 'C:\PostgreSQL\17\data') {
+          # Detach only the exact machine defaults documented in the hosted Windows image.
+          # Source: actions/runner-images win25-vs2026/20261213.340 Install-PostgreSQL.ps1
+          # Report names only, never values. Unknown defaults or other DB variables fail closed.
+          $ambientNames = @('DATABASE_URL','DIRECT_URL','PGSERVICE','PGHOST','PGPASSWORD','PGDATA','PGPORT')
+          $ambientBefore = @($ambientNames | Where-Object { Test-Path -LiteralPath "Env:$_" })
+          Write-Host ("Ambient database variable names before isolation: " + ($ambientBefore -join ','))
+          $hasPgData = $ambientBefore -contains 'PGDATA'
+          $hasPgPassword = $ambientBefore -contains 'PGPASSWORD'
+          if ($hasPgData -or $hasPgPassword) {
+            if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+              throw 'HOLD: unexpected database defaults outside GitHub-hosted Windows'
+            }
+            if ($hasPgData -and $env:PGDATA -ne 'C:\PostgreSQL\17\data') {
               throw 'HOLD: unexpected ambient PGDATA (not the documented hosted runner default)'
             }
-            Remove-Item -LiteralPath Env:PGDATA -ErrorAction Stop
-            Write-Host 'Detached documented hosted runner PGDATA from this step process only.'
+            if ($hasPgPassword) {
+              $hasher = [Security.Cryptography.SHA256]::Create()
+              try {
+                $observedDigest = [BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($env:PGPASSWORD))).Replace('-', '').ToLowerInvariant()
+              } finally { $hasher.Dispose() }
+              if ($observedDigest -cne '4813494d137e1631bba301d5acab6e7bb7aa74ce1185d456565ef51d737677b2') {
+                throw 'HOLD: unexpected ambient PGPASSWORD (not the documented public image fixture)'
+              }
+            }
+            if ($hasPgData) { Remove-Item -LiteralPath Env:PGDATA -ErrorAction Stop }
+            if ($hasPgPassword) { Remove-Item -LiteralPath Env:PGPASSWORD -ErrorAction Stop }
+            Write-Host 'Detached only verified hosted runner defaults from this step process.'
           }
+          $ambientAfter = @($ambientNames | Where-Object { Test-Path -LiteralPath "Env:$_" })
+          Write-Host ("Ambient database variable names after isolation: " + ($ambientAfter -join ','))
+          # The unchanged release gate below still rejects every remaining database variable.
           python -BSuX utf8 ci/db-bootstrap/release_gate_v1.py "$env:RUNNER_TEMP/pg16.zip" --profile "$env:GITHUB_WORKSPACE/ci/release-gate/release-gate-contract01-v1.json" --approval-evidence "$env:KPY_CONTRACT01_ENVELOPE_PATH" --mode git-ci --negative
 
       - name: Release gate 15-migration deploy, RFQ regression, build and smoke
         run: |
-          # Only detach the documented default on GitHub-hosted Windows runners.
-          # Never clear other database variables. Unknown locations still fail closed.
-          if (Test-Path Env:PGDATA) {
-            if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:PGDATA -ne 'C:\PostgreSQL\17\data') {
+          # Detach only the exact machine defaults documented in the hosted Windows image.
+          # Source: actions/runner-images win25-vs2026/20261213.340 Install-PostgreSQL.ps1
+          # Report names only, never values. Unknown defaults or other DB variables fail closed.
+          $ambientNames = @('DATABASE_URL','DIRECT_URL','PGSERVICE','PGHOST','PGPASSWORD','PGDATA','PGPORT')
+          $ambientBefore = @($ambientNames | Where-Object { Test-Path -LiteralPath "Env:$_" })
+          Write-Host ("Ambient database variable names before isolation: " + ($ambientBefore -join ','))
+          $hasPgData = $ambientBefore -contains 'PGDATA'
+          $hasPgPassword = $ambientBefore -contains 'PGPASSWORD'
+          if ($hasPgData -or $hasPgPassword) {
+            if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+              throw 'HOLD: unexpected database defaults outside GitHub-hosted Windows'
+            }
+            if ($hasPgData -and $env:PGDATA -ne 'C:\PostgreSQL\17\data') {
               throw 'HOLD: unexpected ambient PGDATA (not the documented hosted runner default)'
             }
-            Remove-Item -LiteralPath Env:PGDATA -ErrorAction Stop
-            Write-Host 'Detached documented hosted runner PGDATA from this step process only.'
+            if ($hasPgPassword) {
+              $hasher = [Security.Cryptography.SHA256]::Create()
+              try {
+                $observedDigest = [BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($env:PGPASSWORD))).Replace('-', '').ToLowerInvariant()
+              } finally { $hasher.Dispose() }
+              if ($observedDigest -cne '4813494d137e1631bba301d5acab6e7bb7aa74ce1185d456565ef51d737677b2') {
+                throw 'HOLD: unexpected ambient PGPASSWORD (not the documented public image fixture)'
+              }
+            }
+            if ($hasPgData) { Remove-Item -LiteralPath Env:PGDATA -ErrorAction Stop }
+            if ($hasPgPassword) { Remove-Item -LiteralPath Env:PGPASSWORD -ErrorAction Stop }
+            Write-Host 'Detached only verified hosted runner defaults from this step process.'
           }
+          $ambientAfter = @($ambientNames | Where-Object { Test-Path -LiteralPath "Env:$_" })
+          Write-Host ("Ambient database variable names after isolation: " + ($ambientAfter -join ','))
+          # The unchanged release gate below still rejects every remaining database variable.
           python -BSuX utf8 ci/db-bootstrap/release_gate_v1.py "$env:RUNNER_TEMP/pg16.zip" --profile "$env:GITHUB_WORKSPACE/ci/release-gate/release-gate-contract01-v1.json" --approval-evidence "$env:KPY_CONTRACT01_ENVELOPE_PATH" --mode git-ci --app-smoke
