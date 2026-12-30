@@ -1,0 +1,118 @@
+name: KPY native PG16 runner diagnosis (not a release)
+on:
+  push:
+    branches:
+      - diagnostics/kpy-pg16-runner-20261230
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Fetch the same pinned PG16 archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'pg16.zip'
+          Invoke-WebRequest 'https://get.enterprisedb.com/postgresql/postgresql-16.15-5-windows-x64-binaries.zip' -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne '43bb45f173a6f08cf1d29a97a6d8deb119e8e8093a24c00d2d1001a0ccaa8281') { throw 'Archive mismatch' }
+      - name: Compare restricted-token access in two disposable directories
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          @'
+          import os,sys,tempfile,subprocess as sp,zipfile,hashlib,secrets,json,ctypes
+          from pathlib import Path
+          assert os.name=='nt' and os.environ.get('GITHUB_ACTIONS')=='true'
+          assert os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted' and os.environ.get('RUNNER_OS')=='Windows'
+          assert os.environ.get('GITHUB_REPOSITORY')=='liuxfparts-bit/mining-parts-cloud'
+          assert os.environ.get('GITHUB_REF_NAME')=='diagnostics/kpy-pg16-runner-20261230'
+          repo=Path(os.environ['GITHUB_WORKSPACE']).resolve(strict=True)
+          assert Path.cwd().resolve()==repo
+          sys.path.insert(0,str(repo/'ci/db-bootstrap'))
+          from cluster import clean_env,ZIP_SHA
+          archive=Path(os.environ['RUNNER_TEMP'])/'pg16.zip'
+          with archive.open('rb') as f: assert hashlib.file_digest(f,'sha256').hexdigest()==ZIP_SHA
+          assert ZIP_SHA=='43bb45f173a6f08cf1d29a97a6d8deb119e8e8093a24c00d2d1001a0ccaa8281'
+          assert not any(k.upper().startswith('PG') and k.upper()!='PGCLIENTENCODING' for k in clean_env())
+          print('ARCHIVE_AND_CHILD_ENVIRONMENT_VERIFIED',ZIP_SHA,flush=True)
+          ps='pwsh'
+          sid=sp.check_output([ps,'-NoLogo','-NoProfile','-NonInteractive','-Command','[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'],text=True).strip()
+          assert sid.startswith('S-1-') and sid!='S-1-5-32-544'
+          sid_type='current_user_only'
+          def acl(path):
+              script='''
+          $a=Get-Acl -LiteralPath $env:KPY_DIAG_PATH
+          $u=[Security.Principal.WindowsIdentity]::GetCurrent().User
+          $o=$a.GetOwner([Security.Principal.SecurityIdentifier])
+          $rules=@($a.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+          $mine=@($rules | Where-Object { $_.IdentityReference.Value -eq $u.Value } | ForEach-Object { @{rights=$_.FileSystemRights.ToString();kind=$_.AccessControlType.ToString();inherited=$_.IsInherited} })
+          @{owner_is_current_user=($o.Value -eq $u.Value);owner_is_administrators=($o.Value -eq 'S-1-5-32-544');protected=$a.AreAccessRulesProtected;current_user_aces=$mine;administrators_ace_count=@($rules|Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-544' }).Count} | ConvertTo-Json -Compress -Depth 5
+          '''
+              e=os.environ.copy();e['KPY_DIAG_PATH']=str(path)
+              return json.loads(sp.check_output([ps,'-NoLogo','-NoProfile','-NonInteractive','-Command',script],env=e,text=True))
+          def exe(root, name, args):
+              q=sp.run([str(root/'pgsql/bin'/(name+'.exe')),*map(str,args)],cwd=root,env=clean_env(),stdin=sp.DEVNULL,stdout=sp.PIPE,stderr=sp.PIPE,timeout=120)
+              # No raw stdout/stderr, credentials, paths, or environment values printed.
+              txt=(q.stdout+q.stderr).lower()
+              data={'exit':q.returncode,'hex':hex(q.returncode&0xffffffff),'stdout_bytes':len(q.stdout),'stderr_bytes':len(q.stderr),'stdout_sha256':hashlib.sha256(q.stdout).hexdigest(),'stderr_sha256':hashlib.sha256(q.stderr).hexdigest(),'contains_16_15':b'16.15' in txt,'contains_permission_denied':b'permission denied' in txt,'contains_restricted_token':b'restricted token' in txt,'contains_missing':b'not found' in txt or b'could not find' in txt}
+              print('NATIVE',name,json.dumps(data,sort_keys=True),flush=True)
+              return q.returncode
+          def test(label,explicit):
+              root=Path(tempfile.mkdtemp(prefix='kpy_pg16_diag_'+label+'_',dir=repo.parent)).resolve(strict=True)
+              assert root.parent==repo.parent and root!=repo
+              before=acl(root)
+              print('ACL_BEFORE',label,json.dumps(before,sort_keys=True),flush=True)
+              if explicit:
+                  assert root.name.startswith('kpy_pg16_diag_')
+                  grant=sp.run(['icacls',str(root),'/grant:r',f'*{sid}:(OI)(CI)F'],stdout=sp.PIPE,stderr=sp.PIPE,timeout=20)
+                  assert grant.returncode==0, 'current runner user ACE failed'
+                  print('ACE_ONLY_CURRENT_RUNNER_USER',label,grant.returncode,flush=True)
+              after=acl(root)
+              print('ACL_AFTER',label,json.dumps(after,sort_keys=True),flush=True)
+              with zipfile.ZipFile(archive) as bundle:
+                  for n in bundle.namelist():
+                      if n.startswith(('pgsql/bin/','pgsql/share/','pgsql/lib/')):
+                          bundle.extract(n,root)
+              bindir=root/'pgsql/bin'
+              print('BIN_ACL',label,json.dumps(acl(bindir),sort_keys=True),flush=True)
+              names=['initdb.exe','postgres.exe','pg_ctl.exe','libpq.dll','libssl-3-x64.dll','libcrypto-3-x64.dll','libintl-9.dll','libiconv-2.dll','libwinpthread-1.dll','icuuc67.dll','icudt67.dll','icuin67.dll']
+              print('ARCHIVE_FILES_PRESENT',label,json.dumps({n:(bindir/n).is_file() for n in names},sort_keys=True),flush=True)
+              system32=Path(os.environ['SystemRoot'])/'System32'
+              print('SYSTEM_RUNTIME_FILES_PRESENT',json.dumps({n:(system32/n).is_file() for n in ['vcruntime140.dll','msvcp140.dll','ucrtbase.dll','shell32.dll','wldap32.dll']},sort_keys=True),flush=True)
+              results={}
+              for n in ['postgres','initdb','pg_ctl']:
+                  results[n+'_version_exit']=exe(root,n,['--version'])
+              # Diagnostic only: generate a one-use password and initialize a new local directory.
+              # Never start pg_ctl, never connect, never use the installed PostgreSQL service.
+              pw=root/'once'
+              pw.write_bytes(secrets.token_hex(32).encode()+b'\n')
+              try:
+                  results['initdb_exit']=exe(root,'initdb',['-D',root/'data','--no-sync','--locale=C','-E','UTF8','-U','bootstrap','--auth=scram-sha-256','--pwfile='+str(pw)])
+              finally:
+                  pw.unlink()
+              results['pg_version_created']=(root/'data/PG_VERSION').is_file()
+              results['postmaster_pid_present']=(root/'data/postmaster.pid').exists()
+              assert not results['postmaster_pid_present']
+              print('CASE_RESULT',label,json.dumps(results,sort_keys=True),flush=True)
+              return results
+          a=test('original_mkdtemp',False)
+          b=test('explicit_user_ace',True)
+          if a['initdb_exit']&0xffffffff==0xc0000135 and b['initdb_exit']==0 and b['pg_version_created']:
+              print('DIAGNOSTIC_CONCLUSION ACL_CONTRAST_CONFIRMED',flush=True)
+          elif a['initdb_exit']==0 and b['initdb_exit']==0:
+              print('DIAGNOSTIC_CONCLUSION NOT_REPRODUCED',flush=True)
+          else:
+              print('DIAGNOSTIC_CONCLUSION HOLD_OTHER_NATIVE_BLOCKER',flush=True)
+              sys.exit(2)
+          print('DIAGNOSTIC_ONLY_NO_SERVICE_NO_RELEASE_NO_SECRET',flush=True)
+          '@ | python -BSuX utf8 -
+          exit $LASTEXITCODE
