@@ -673,8 +673,22 @@ def release_cluster_root(prefix: str) -> Path:
     # protects an Administrators-owned directory; initdb reexecs with a
     # restricted token. Grant ONLY the current actual runner user's SID
     # in this freshly created, empty, protected directory, before extraction.
-    powershell = Path(os.environ["SYSTEMROOT"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    # Use the exact native PowerShell 7 executable that succeeded in diagnostic
+    # run 52683930897, with a shell-specific, non-secret environment allowlist.
+    powershell = Path(os.environ["PROGRAMFILES"]) / "PowerShell/7/pwsh.exe"
+    require(powershell.is_file(), "hosted runner PowerShell 7 executable missing")
+    shell_keys = {"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "PATH", "PATHEXT",
+                  "TEMP", "TMP", "COMSPEC", "LOCALAPPDATA", "APPDATA",
+                  "USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH", "USERNAME",
+                  "USERDOMAIN", "COMPUTERNAME", "PUBLIC", "ALLUSERSPROFILE",
+                  "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
+                  "PROGRAMW6432", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)",
+                  "COMMONPROGRAMW6432", "PSMODULEPATH", "PSHOME",
+                  "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS"}
+    acl_env = {k: v for k, v in os.environ.items() if k.upper() in shell_keys}
+    acl_env["KPY_NEW_CLUSTER_ROOT"] = str(root)
     script = r"""$ErrorActionPreference = 'Stop'
+Write-Output 'PG_ACL_STAGE_BEGIN'
 $root = $env:KPY_NEW_CLUSTER_ROOT
 $item = Get-Item -LiteralPath $root -Force
 if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or @(Get-ChildItem -LiteralPath $root -Force).Count -ne 0) { throw 'HOLD private root identity' }
@@ -690,22 +704,30 @@ function UnchangedRules($a) {
     Sort-Object) -join ';'
 }
 $rulesBefore = UnchangedRules $before
+Write-Output 'PG_ACL_STAGE_IDENTITY'
 & (Join-Path $env:SystemRoot 'System32/icacls.exe') $root '/grant:r' ('*'+$sid.Value+':(OI)(CI)F') | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'HOLD current user ACE' }
+Write-Output 'PG_ACL_STAGE_GRANT'
 $after = Get-Acl -LiteralPath $root
 if (-not $after.AreAccessRulesProtected -or $after.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $owner -or (UnchangedRules $after) -cne $rulesBefore) { throw 'HOLD private root ACL invariance' }
 $full = [Security.AccessControl.FileSystemRights]::FullControl
 $ourRules = @($after.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]) |
     Where-Object { $_.IdentityReference.Value -eq $sid.Value -and $_.AccessControlType -eq 'Allow' -and -not $_.IsInherited -and ($_.FileSystemRights -band $full) -eq $full -and ([int]$_.InheritanceFlags -band 3) -eq 3 -and [int]$_.PropagationFlags -eq 0 })
 if ($ourRules.Count -ne 1) { throw 'HOLD verified user ACE missing' }
+Write-Output 'PG_ACL_STAGE_VERIFY'
 Write-Output 'PG_PRIVATE_ROOT_ACL_VERIFIED'
 """
     try:
         result = sp.run([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive",
-                         "-Command", script], env=clean_env() | {"KPY_NEW_CLUSTER_ROOT": str(root)},
-                        cwd=parent, stdin=sp.DEVNULL, capture_output=True, timeout=30)
-    except (sp.TimeoutExpired, OSError) as exc:
+                         "-Command", script], env=acl_env,
+                        cwd=parent, stdin=sp.DEVNULL, capture_output=True, timeout=90)
+    except sp.TimeoutExpired as exc:
+        marks = [x.decode("ascii") for x in re.findall(rb"PG_ACL_STAGE_(?:BEGIN|IDENTITY|GRANT|VERIFY)", exc.stdout or b"")]
+        raise Hold(f"PG private root ACL timeout stages={marks}") from exc
+    except OSError as exc:
         raise Hold(f"PG private root ACL operation {type(exc).__name__}") from exc
+    print("PG_PRIVATE_ROOT_ACL_STAGES", [x.decode("ascii") for x in
+          re.findall(rb"PG_ACL_STAGE_(?:BEGIN|IDENTITY|GRANT|VERIFY)", result.stdout)])
     require(result.returncode == 0 and b"PG_PRIVATE_ROOT_ACL_VERIFIED" in result.stdout,
             f"PG private root ACL exit={result.returncode} diagnostic={digest(result.stderr)}")
     print("PG_PRIVATE_ROOT_ACL PASS protected/owner/other-rules/current-user-only")
