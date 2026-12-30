@@ -43,7 +43,7 @@
     },
     "release_gate_script": {
       "path": "ci/db-bootstrap/release_gate_v1.py",
-      "sha256": "33f9976089e4e9d9a3d9f5f93c01eb57c2a4a5a8b6ca67b288cc3df8c64e15dd"
+      "sha256": "8f324eff325507ea865bd174880b7de617a23473f812b7b90860189599b295a7"
     }
   },
   "freeze_id": "KPY-RELEASE-FREEZE-01-20261229",
