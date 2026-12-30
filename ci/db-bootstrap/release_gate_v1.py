@@ -650,9 +650,71 @@ def fix02_rfq_regression_checks(app_env: dict) -> None:
     print("CONTRACT01_RFQ_REGRESSION PASS P2-1D + CONTRACT-01 OFF/ON")
 
 
+def release_cluster_root(prefix: str) -> Path:
+    """Keep mkdtemp privacy; repair only the proven hosted-runner owner SID ACL."""
+    require(prefix in {"kpy_release_gate_", "kpy_release_negative_interrupted_",
+                       "kpy_release_negative_missing-receipt_"}, "PG private root prefix")
+    parent = REPO.parent.resolve(strict=True)
+    root = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+    require(root.parent == parent and root.name.startswith(prefix)
+            and root.resolve(strict=True) == root and not root.is_symlink()
+            and not os.path.isjunction(root) and root.is_dir() and not any(root.iterdir()),
+            "PG private root identity")
+    if not (os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+            and os.environ.get("RUNNER_OS") == "Windows"):
+        return root
+    require(os.environ.get("GITHUB_REPOSITORY") == "liuxfparts-bit/mining-parts-cloud"
+            and os.environ.get("GITHUB_EVENT_NAME") == "push"
+            and os.environ.get("GITHUB_REF_NAME") == "feature/kpy-release-freeze-01-20261229"
+            and Path(os.environ.get("GITHUB_WORKSPACE", "")).resolve(strict=True) == REPO,
+            "PG private root hosted runner identity")
+    # CI #213 and hosted diagnostic 52683930897: Python 3.12 mkdtemp
+    # protects an Administrators-owned directory; initdb reexecs with a
+    # restricted token. Grant ONLY the current actual runner user's SID
+    # in this freshly created, empty, protected directory, before extraction.
+    powershell = Path(os.environ["SYSTEMROOT"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    script = r"""$ErrorActionPreference = 'Stop'
+$root = $env:KPY_NEW_CLUSTER_ROOT
+$item = Get-Item -LiteralPath $root -Force
+if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or @(Get-ChildItem -LiteralPath $root -Force).Count -ne 0) { throw 'HOLD private root identity' }
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+if ($null -eq $sid -or $sid.Value -eq 'S-1-5-32-544' -or $sid.Value -eq 'S-1-5-18') { throw 'HOLD actual user SID' }
+$before = Get-Acl -LiteralPath $root
+$owner = $before.GetOwner([Security.Principal.SecurityIdentifier]).Value
+if (-not $before.AreAccessRulesProtected -or ($owner -ne $sid.Value -and $owner -ne 'S-1-5-32-544')) { throw 'HOLD private root owner or protection' }
+function UnchangedRules($a) {
+  @($a.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]) |
+    Where-Object { $_.IdentityReference.Value -ne $sid.Value -or $_.AccessControlType -ne 'Allow' } |
+    ForEach-Object { '{0}|{1}|{2}|{3}|{4}|{5}' -f $_.IdentityReference.Value,$_.FileSystemRights,$_.AccessControlType,$_.InheritanceFlags,$_.PropagationFlags,$_.IsInherited } |
+    Sort-Object) -join ';'
+}
+$rulesBefore = UnchangedRules $before
+& (Join-Path $env:SystemRoot 'System32/icacls.exe') $root '/grant:r' ('*'+$sid.Value+':(OI)(CI)F') | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'HOLD current user ACE' }
+$after = Get-Acl -LiteralPath $root
+if (-not $after.AreAccessRulesProtected -or $after.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $owner -or (UnchangedRules $after) -cne $rulesBefore) { throw 'HOLD private root ACL invariance' }
+$full = [Security.AccessControl.FileSystemRights]::FullControl
+$ourRules = @($after.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]) |
+    Where-Object { $_.IdentityReference.Value -eq $sid.Value -and $_.AccessControlType -eq 'Allow' -and -not $_.IsInherited -and ($_.FileSystemRights -band $full) -eq $full -and ([int]$_.InheritanceFlags -band 3) -eq 3 -and [int]$_.PropagationFlags -eq 0 })
+if ($ourRules.Count -ne 1) { throw 'HOLD verified user ACE missing' }
+Write-Output 'PG_PRIVATE_ROOT_ACL_VERIFIED'
+"""
+    try:
+        result = sp.run([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive",
+                         "-Command", script], env=clean_env() | {"KPY_NEW_CLUSTER_ROOT": str(root)},
+                        cwd=parent, stdin=sp.DEVNULL, capture_output=True, timeout=30)
+    except (sp.TimeoutExpired, OSError) as exc:
+        raise Hold(f"PG private root ACL operation {type(exc).__name__}") from exc
+    require(result.returncode == 0 and b"PG_PRIVATE_ROOT_ACL_VERIFIED" in result.stdout,
+            f"PG private root ACL exit={result.returncode} diagnostic={digest(result.stderr)}")
+    print("PG_PRIVATE_ROOT_ACL PASS protected/owner/other-rules/current-user-only")
+    return root
+
+
 def execute_positive(pg_zip: Path, migrations, files, supplement: str,
                      app_smoke: bool = False) -> None:
-    root = Path(tempfile.mkdtemp(prefix="kpy_release_gate_", dir=REPO.parent))
+    root = release_cluster_root("kpy_release_gate_")
     cluster = Cluster(root, pg_zip)
     with cluster.active():
         run = Run(cluster, (migrations, files, supplement))
@@ -691,7 +753,7 @@ def execute_negative(pg_zip: Path, migrations, files, supplement: str) -> None:
 
     for label, test in (("interrupted", negative.interrupted),
                         ("missing-receipt", negative.missing_receipt)):
-        root = Path(tempfile.mkdtemp(prefix=f"kpy_release_negative_{label}_", dir=REPO.parent))
+        root = release_cluster_root(f"kpy_release_negative_{label}_")
         cluster = Cluster(root, pg_zip)
         with cluster.active():
             run = Run(cluster, (migrations, files, supplement))
